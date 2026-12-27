@@ -23,6 +23,25 @@ final class Startup {
         String v=raw.trim().replaceFirst("(?i)^auth\\s*[:=]\\s*","").trim();
         return v.matches("[A-Za-z0-9]{24}")?v:"";
     }
+    static boolean galaxyMobile(int vendor,int product){
+        return vendor==0x04e8&&(product==0x6860||product==0x6862||product==0x6865||product==0x6866);
+    }
+    // UsbPortStatus uses 1 for source / host, 2 for sink / device and 0 for detached.
+    static boolean shouldSwap(boolean phoneIsHost,int power,int data,boolean supported){
+        return supported && (power==1||power==2) && data==(phoneIsHost?1:2) && (power!=2||data!=2);
+    }
+    private boolean roleTried;
+    private long roleUntil;
+    boolean tryRoleOnce(){
+        if(roleTried)return false;
+        roleTried=true;
+        return true;
+    }
+    void roleRequested(long now,boolean wasHost){
+        roleUntil=now+(wasHost?5500:1500);
+        status="Requesting USB power from the tablet…";
+    }
+    boolean settling(long now){return now<roleUntil;}
     enum Step { WAIT, PERMISSION, ALLOW, SWITCH, READY }
     static final int LIMIT=3;
     static final long SWITCH_MS=6000;

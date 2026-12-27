@@ -14,6 +14,14 @@ final class Direct implements Closeable {
     static boolean aoa(UsbDevice d){
         return d.getVendorId()==0x18d1 && (d.getProductId()==0x2d00 || d.getProductId()==0x2d01);
     }
+    static boolean mobile(UsbDevice d){
+        return Startup.galaxyMobile(d.getVendorId(),d.getProductId());
+    }
+    static boolean galaxyAttached(Context c){
+        for(UsbDevice d:c.getSystemService(UsbManager.class).getDeviceList().values())
+            if(mobile(d))return true;
+        return false;
+    }
     static UsbAccessory accessory(UsbManager m){
         UsbAccessory[] all=m.getAccessoryList();
         if(all!=null)for(UsbAccessory a:all){
@@ -36,7 +44,7 @@ final class Direct implements Closeable {
         UsbManager manager=context.getSystemService(UsbManager.class);
         UsbAccessory[] attached=manager.getAccessoryList();
         if(attached!=null && attached.length>0 && accessory(manager)==null)
-            return "Another accessory is active. Reconnect the cable with TabLink 1.19 open on both screens.";
+            return "Another accessory is active. Reconnect the cable with TabLink 1.20 open on both screens.";
         for(UsbDevice device:manager.getDeviceList().values()){
             if(!aoa(device) && device.getVendorId()!=0x04e8)
                 return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or TabLink device.",
@@ -44,12 +52,27 @@ final class Direct implements Closeable {
         }
         return attempt.status();
     }
-    static Startup.Step prepare(Context c,Startup attempt)throws IOException{
+    static Startup.Step prepare(Context c,Startup attempt,IPanelLauncher helper)throws IOException{
         UsbManager m=c.getSystemService(UsbManager.class);
         UsbAccessory a=accessory(m);
         UsbDevice d=a==null?device(m):null;
         long now=SystemClock.elapsedRealtime();
+        if(attempt.settling(now))return Startup.Step.WAIT;
         if(d==null&&a==null)return attempt.next(null,false,false,now);
+        // A matching, authorized phone-side attach is required. Don't renegotiate
+        // AOA devices, hubs, or an already streaming session.
+        if(helper!=null && ((a!=null&&m.hasPermission(a)) ||
+                (d!=null&&mobile(d)&&m.hasPermission(d)&&m.getDeviceList().size()==1))
+                && attempt.tryRoleOnce()){
+            try{
+                if(helper.preferPhoneSink(d!=null)){
+                    attempt.roleRequested(SystemClock.elapsedRealtime(),d!=null);
+                    return Startup.Step.WAIT;
+                }
+            }catch(RemoteException|RuntimeException unavailable){
+                // Remain in the negotiated roles. Either orientation supports video.
+            }
+        }
         String id=a!=null?"accessory":d.getDeviceName()+"/"+d.getProductId();
         Startup.Step step=attempt.next(id,a!=null||aoa(d),a!=null?m.hasPermission(a):m.hasPermission(d),now);
         if(step==Startup.Step.PERMISSION){

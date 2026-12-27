@@ -21,6 +21,23 @@ class ConnectTest {
     }
  }
  public static void main(String[] args)throws Exception{
+    assert Startup.galaxyMobile(0x04e8,0x6860);
+    assert Startup.galaxyMobile(0x04e8,0x6866);
+    assert !Startup.galaxyMobile(0x04e8,0x6863);
+    assert !Startup.galaxyMobile(0x18d1,0x2d00);
+    assert Startup.shouldSwap(true,1,1,true);
+    assert Startup.shouldSwap(true,2,1,true);
+    assert Startup.shouldSwap(false,1,2,true);
+    assert !Startup.shouldSwap(false,2,2,true);
+    assert !Startup.shouldSwap(true,0,0,true);
+    assert !Startup.shouldSwap(true,1,2,true);
+    assert !Startup.shouldSwap(true,1,1,false);
+    Startup roles=new Startup();
+    assert roles.tryRoleOnce();
+    roles.roleRequested(100,true);
+    assert roles.settling(5599)&&!roles.settling(5600)&&!roles.tryRoleOnce();
+    assert roles.next("fallback",false,true,5600)==Startup.Step.SWITCH;
+    System.out.println("USB role selection, settle interval and fallback passed");
     String example="TestingAutomationKey1234";
     assert Startup.token(" auth: "+example+" ").equals(example);
     assert Startup.token("AUTH = "+example).equals(example);

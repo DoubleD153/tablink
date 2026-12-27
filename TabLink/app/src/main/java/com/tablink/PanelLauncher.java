@@ -14,6 +14,40 @@ import java.util.concurrent.TimeUnit;
 
 /** Runs only in the Shizuku user service. No shell command strings or USB input. */
 public final class PanelLauncher extends IPanelLauncher.Stub {
+    // Only negotiate this phone as a power sink + USB peripheral before DeX.
+    // Never choose between multiple ports or override an unsupported combination.
+    @Override public synchronized boolean preferPhoneSink(boolean phoneIsHost) {
+        if(game.active())return false;
+        try {
+            Class<?> api=Class.forName("android.hardware.usb.IUsbManager");
+            IBinder binder=(IBinder)Class.forName("android.os.ServiceManager")
+                    .getMethod("getService",String.class).invoke(null,"usb");
+            Object manager=Class.forName(api.getName()+"$Stub").getMethod("asInterface",IBinder.class)
+                    .invoke(null,binder);
+            java.util.List<?> ports=(java.util.List<?>)api.getMethod("getPorts").invoke(manager);
+            if(ports==null || ports.size()!=1)return false;
+            Object port=ports.get(0);
+            java.lang.reflect.Field name=port.getClass().getDeclaredField("mId");
+            name.setAccessible(true);
+            String id=(String)name.get(port);
+            Object status=api.getMethod("getPortStatus",String.class).invoke(manager,id);
+            if(status==null)return false;
+            Class<?> type=status.getClass();
+            int power=(Integer)type.getMethod("getCurrentPowerRole").invoke(status);
+            int data=(Integer)type.getMethod("getCurrentDataRole").invoke(status);
+            int sink=type.getField("POWER_ROLE_SINK").getInt(null);
+            int device=type.getField("DATA_ROLE_DEVICE").getInt(null);
+            boolean supported=(Boolean)type.getMethod("isRoleCombinationSupported",int.class,int.class)
+                    .invoke(status,sink,device);
+            if(!Startup.shouldSwap(phoneIsHost,power,data,supported))return false;
+            api.getMethod("setPortRoles",String.class,int.class,int.class).invoke(manager,id,sink,device);
+            return true; // A request only. Re-enumeration is checked by the connector.
+        }catch(Exception unsupported){
+            android.util.Log.i("TabLink","USB role change unavailable: "+unsupported.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     private final GameDisplay game = new GameDisplay();
 
     @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density, boolean desktop, boolean separateLock) {

@@ -38,7 +38,7 @@ public class Main extends Activity {
     android.hardware.usb.UsbManager usb=getSystemService(android.hardware.usb.UsbManager.class);
     boolean plugged=Direct.accessory(usb)!=null;
     for(android.hardware.usb.UsbDevice device:usb.getDeviceList().values())
-        plugged|=Direct.aoa(device)||device.getVendorId()==0x04e8;
+        plugged|=Direct.aoa(device)||Direct.mobile(device);
     // The accessory switch drops the device for a moment. That is not a new plug-in.
     if(!plugged){
         if(!busy&&!Host.active&&attempt==null)autoConnected=false;
@@ -245,7 +245,24 @@ public class Main extends Activity {
         resizeVideo();
     });
  }
- public void onCreate(Bundle b){super.onCreate(b);assisted=new AssistedLaunch(this);menu();if(b==null&&!Host.active)Updater.check(this,false);}
+ private boolean usbLaunch(Intent intent){
+    return intent!=null && (android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction()) ||
+        android.hardware.usb.UsbManager.ACTION_USB_ACCESSORY_ATTACHED.equals(intent.getAction()));
+ }
+ public void onCreate(Bundle b){
+    super.onCreate(b);assisted=new AssistedLaunch(this);menu();
+    if(b==null&&!Host.active&&!usbLaunch(getIntent()))Updater.check(this,false);
+ }
+ @Override protected void onNewIntent(Intent intent){
+    super.onNewIntent(intent);
+    setIntent(intent);
+    // Ignore duplicate launches from AOA re-enumeration. Normal polling checks
+    // the real USB objects and their grants, never an intent-supplied device.
+    if(usbLaunch(intent)&&!busy&&!Host.active&&!watching&&attempt==null&&!preparingLauncher){
+        autoConnected=false;
+        if(options.getVisibility()!=View.VISIBLE)autoConnect();
+    }
+ }
  boolean tablet; volatile boolean resumed;
  volatile Startup attempt;
  Button primary;
@@ -339,6 +356,9 @@ public class Main extends Activity {
         toggle("Black out phone when DeX starts","dimOnDex",prefs.getBoolean("autoDex",true));
         toggle("Keep tablet active when phone locks","separateLock",false);
         label(options,"Anyone with the tablet can use it while the phone is locked. Audio may stop.",13,0xffa6c1ce);
+        section(options,"USB");
+        toggle("Prefer tablet as USB host and charger","tabletPower",true);
+        label(options,"Uses Shizuku before streaming. The tablet supplies power if supported. Choose Always when Android asks to open TabLink.",13,0xffbed1df);
         section(options,"STARTUP");
         CheckBox opening=toggle("Start Shizuku when TabLink opens","startOnOpen",prefs.getBoolean("prepareShizuku",true));
         opening.setOnCheckedChangeListener((b,on)->{
@@ -361,7 +381,8 @@ public class Main extends Activity {
         section(options,"AUDIO");
         toggle("Prefer tablet speakers","speaker",false);
     }
-    section(options,"TABLINK   /   1.19");
+    if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
+    section(options,"TABLINK   /   1.20");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -386,7 +407,7 @@ public class Main extends Activity {
     }
     wording(title,tablet?"Tablet display":active?"DeX connected":desktop?"Starting DeX":"DeX over USB");
     String line=Host.state;
-    if(active)line=Host.videoSize+"  ·  "+Host.videoRate+" Mbps"+(lockStatus.contains("unavailable")?lockStatus:"");
+    if(active)line=Host.videoSize+"  ·  "+Host.videoRate+" Mbps"+usbStatus()+(lockStatus.contains("unavailable")?lockStatus:"");
     else if(live&&startingShizuku)line="USB connected. Waiting for Shizuku…";
     else if(live&&!desktop)line=Host.panelNote.startsWith("Shizuku •")?Host.panelNote:"USB connected. Finish DeX setup below.";
     else if(!busy&&!Host.active&&(line.startsWith("Plug in")||line.equals("Stopped")||line.startsWith("Disconnected.")))
@@ -394,8 +415,25 @@ public class Main extends Activity {
     wording(status,line);
     wording(primary,Host.active?"Disconnect":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":tablet?"Connect":"Connect DeX");
  }
+ private long powerChecked;
+ private String powerText="";
+ private String usbStatus(){
+    long now=SystemClock.elapsedRealtime();
+    if(now<powerChecked)return powerText;
+    powerChecked=now+3000;
+    boolean tabletHost=Direct.accessory(getSystemService(android.hardware.usb.UsbManager.class))!=null;
+    Intent battery=registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    int charge=battery==null?0:battery.getIntExtra(BatteryManager.EXTRA_STATUS,0);
+    int plug=battery==null?0:battery.getIntExtra(BatteryManager.EXTRA_PLUGGED,0);
+    String power=plug==BatteryManager.BATTERY_PLUGGED_WIRELESS?"Wireless power":
+        plug==0?"No charging power":charge==BatteryManager.BATTERY_STATUS_FULL?"Battery full":
+        charge==BatteryManager.BATTERY_STATUS_CHARGING?"Phone charging":"Power connected";
+    powerText="\n"+(tabletHost?"Tablet hosts USB":"Phone hosts USB")+"  ·  "+power;
+    return powerText;
+ }
  void cancelAttempt(String message){
     preparingLauncher=false;
+    ui.removeCallbacks(waitForUsbHelper);
     stopShizukuWait();
     assisted.reset();
     attempt=null;busy=false;Host.state=message;
@@ -420,9 +458,28 @@ public class Main extends Activity {
             assisted.prepare();
             return;
         }
-        if(autoStartup())requestShizuku();
+        if(autoStartup()&&requestShizuku()&&preferTabletPower()&&(Direct.galaxyAttached(this)||Direct.accessory(getSystemService(android.hardware.usb.UsbManager.class))!=null)){
+            preparingLauncher=true;
+            Host.state="Preparing tablet USB control…";
+            updateAction();
+            ui.postDelayed(waitForUsbHelper,250);
+            helperDeadline=SystemClock.elapsedRealtime()+8000;
+            return;
+        }
     }
     connectUsb();
+ }
+ private long helperDeadline;
+ private final Runnable waitForUsbHelper=new Runnable(){
+    public void run(){
+        if(!preparingLauncher||isFinishing()||isDestroyed())return;
+        if(resumed&&rikka.shizuku.Shizuku.pingBinder()){assisted.prepare();return;}
+        if(SystemClock.elapsedRealtime()>=helperDeadline){launcherPrepared("");return;}
+        ui.postDelayed(this,250);
+    }
+ };
+ private boolean preferTabletPower(){
+    return !tablet && getPreferences(MODE_PRIVATE).getBoolean("tabletPower",true);
  }
  private boolean autoStartup(){
     SharedPreferences p=getPreferences(MODE_PRIVATE);
@@ -507,6 +564,8 @@ public class Main extends Activity {
     connectUsb();
  }
  private void connectUsb(){
+    powerChecked=0;
+    IPanelLauncher helper=preferTabletPower()?assisted.usbHelper():null;
     Startup a=new Startup();attempt=a;updateAction();
     Host.state="Checking USB…";
     new Thread(()->{
@@ -519,7 +578,7 @@ public class Main extends Activity {
                 tick=now;
                 if(remaining<=0)throw new IOException("Timed out. "+a.status());
                 if(!resumed){Thread.sleep(200);continue;}
-                Startup.Step step=Direct.prepare(this,a);
+                Startup.Step step=Direct.prepare(this,a,helper);
                 if(attempt!=a)return;
                 if(step==Startup.Step.READY){
                     ui.post(()->ready(a));return;
@@ -621,7 +680,7 @@ public class Main extends Activity {
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchGenericMotionEvent(event);
  }
- protected void onDestroy(){stopShizukuWait();assisted.reset();attempt=null;disconnect();super.onDestroy();}
+ protected void onDestroy(){ui.removeCallbacks(waitForUsbHelper);stopShizukuWait();assisted.reset();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
     lastAudioPacket=0;
@@ -918,7 +977,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.19").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.20").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

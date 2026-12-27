@@ -1,0 +1,9 @@
+<resources>
+    <!-- Galaxy mobile USB configurations, then the two Android accessory identities. -->
+    <usb-device vendor-id="1256" product-id="26720" />
+    <usb-device vendor-id="1256" product-id="26722" />
+    <usb-device vendor-id="1256" product-id="26725" />
+    <usb-device vendor-id="1256" product-id="26726" />
+    <usb-device vendor-id="6353" product-id="11520" />
+    <usb-device vendor-id="6353" product-id="11521" />
+</resources>

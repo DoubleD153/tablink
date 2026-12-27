@@ -1,6 +1,11 @@
-# TabLink USB 1.19
+# TabLink USB 1.20
 
 TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
+
+## USB defaults and power
+Update both devices and unlock them before connecting. Select TabLink and Always or Use by default in Android's USB prompt if available. Android may ask again when switching to accessory mode. Only choose a default when connecting the intended pair. Samsung mobile and Android accessory USB product IDs can also match other devices. If a USB prompt never appears, try opening TabLink manually on both screens. Android controls the chooser and which defaults are remembered.
+
+On the phone, Settings → Prefer tablet as USB host and charger is on by default. When an authorized Shizuku helper is available during setup, TabLink requests that the phone receive power and act as the USB peripheral. It does not change the system-wide USB mode. Unsupported or denied role swaps fall back to the original video path. The phone's connected screen reports host direction and battery status. A low charging current may not cover the power consumed by DeX. If necessary, open the USB notification on the tablet and select USB controlled by → This device, then Charge connected device if offered. Reconnect if the stream stops.
 
 ## Phone setup
 In TabLink, open Settings → Shizuku setup before connecting. If the manager only supports manual start, use Open Shizuku or review the compatible manager link. TabLink cannot silently replace another app or grant it permissions.
