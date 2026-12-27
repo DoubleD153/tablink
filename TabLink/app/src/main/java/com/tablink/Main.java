@@ -59,7 +59,33 @@ public class Main extends Activity {
         launchOnPanel(new Intent(launcher).setClassName(info.packageName,info.name));
     }).setNegativeButton("Cancel",null).show();
  }
- Button guard;
+ Button guard,dim;
+ private CheckBox saver;
+ private View black;
+ /** Keeps the phone awake for the stream while its screen draws black at minimum brightness. */
+ private void blackout(boolean on){
+    if(on==(black!=null))return;
+    WindowManager.LayoutParams params=getWindow().getAttributes();
+    if(on){
+        TextView cover=new TextView(this);
+        cover.setText("Hold to wake");cover.setTextColor(0xff333333);cover.setGravity(Gravity.CENTER);
+        cover.setBackgroundColor(0xff000000);
+        cover.setClickable(true);
+        cover.setOnLongClickListener(v->{blackout(false);return true;});
+        black=cover;
+        addContentView(cover,new android.view.ViewGroup.LayoutParams(-1,-1));
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(5894);
+        params.screenBrightness=.01f;
+    }else{
+        ((android.view.ViewGroup)black.getParent()).removeView(black);
+        black=null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        params.screenBrightness=WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+    }
+    getWindow().setAttributes(params);
+ }
  DecodeStats stats=new DecodeStats();
  void guardOptions(){
     boolean granted=android.provider.Settings.canDrawOverlays(this);
@@ -218,7 +244,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.11",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.12",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -270,6 +296,15 @@ public class Main extends Activity {
         audio.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("audio",on).apply());
         box.addView(audio);
         quality=preference(box,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
+        CheckBox saver=new CheckBox(this);
+        saver.setText("Battery saver • 30 fps, lower bitrate");
+        saver.setChecked(prefs.getBoolean("saver",false));
+        saver.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("saver",on).apply());
+        box.addView(saver);
+        this.saver=saver;
+        dim=new Button(this);dim.setAllCaps(false);dim.setText("Black out phone screen • saves battery");
+        dim.setOnClickListener(v->blackout(true));
+        box.addView(dim);
         guard=new Button(this);
         guard.setAllCaps(false);
         guard.setOnClickListener(v->{
@@ -341,6 +376,12 @@ public class Main extends Activity {
     boolean gaming=assisted.usingGameDisplay();
     launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
+    if(!live)blackout(false);
+    if(!tablet){
+        dim.setVisibility(live?View.VISIBLE:View.GONE);
+        saver.setVisibility(Host.active?View.GONE:View.VISIBLE);
+        saver.setEnabled(!busy);
+    }
     dex.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
     if(phoneControls!=null)phoneControls.refresh(live,gaming);
     if(assisted.pad.stale(panel))assisted.cancel();
@@ -477,7 +518,8 @@ public class Main extends Activity {
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     Host.state="Starting USB…";
     Intent service=new Intent(this,Host.class).putExtra("result",c)
-            .putExtra("quality",selectedQuality).putExtra("shape",selectedShape)
+            .putExtra("saver",getPreferences(MODE_PRIVATE).getBoolean("saver",false))
+            .putExtra("quality",getPreferences(MODE_PRIVATE).getBoolean("saver",false)?0:selectedQuality).putExtra("shape",selectedShape)
             .putExtra("audio",sendAudio).putExtra("independent",independent);
     if(d!=null)service.putExtra("data",d);
     try{startForegroundService(service);}catch(RuntimeException e){cancelAttempt("Could not start USB service • "+e);}
@@ -800,7 +842,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.11").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.12").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
@@ -811,5 +853,5 @@ public class Main extends Activity {
         VideoDecoder.close(s);
         if(filter!=null)filter.close();}
  }
- @Override public void onBackPressed(){if(watching)leave();else if(attempt!=null||preparingLauncher)cancelAttempt("Cancelled.");else super.onBackPressed();}
+ @Override public void onBackPressed(){if(black!=null)blackout(false);else if(watching)leave();else if(attempt!=null||preparingLauncher)cancelAttempt("Cancelled.");else super.onBackPressed();}
 }
