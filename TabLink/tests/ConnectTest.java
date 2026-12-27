@@ -21,6 +21,19 @@ class ConnectTest {
     }
  }
  public static void main(String[] args)throws Exception{
+    Startup.ManagerStart manager=new Startup.ManagerStart();
+    assert !manager.pending(0);
+    manager.sent(100);
+    assert manager.pending(12100) && manager.pending(15100);
+    manager.sent(20100);
+    assert manager.pending(60099) && !manager.pending(60100);
+    manager.sent(60100);
+    manager.ready();
+    assert !manager.pending(60101);
+    for(int flags=0;flags<16;flags++){
+        assert Startup.ManagerStart.onOpen((flags&8)!=0,(flags&4)!=0,(flags&2)!=0,(flags&1)!=0)==(flags==7);
+    }
+    System.out.println("Manager launch gates and shared startup deadline passed");
     assert Startup.tablet("SM-X210",400);
     assert !Startup.tablet("SM-S928U",800);
     Startup s=new Startup();

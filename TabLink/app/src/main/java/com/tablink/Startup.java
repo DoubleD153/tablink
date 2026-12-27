@@ -7,6 +7,18 @@ final class Startup {
         if(model.startsWith("SM-S928"))return false;
         return smallestDp>=600;
     }
+    // Manager work is unique with REPLACE semantics. Joining an existing
+    // start must not reset its deadline, including after activity recreation.
+    static final class ManagerStart {
+        static final long WAIT_MS=60000;
+        private long deadline;
+        boolean pending(long now){return now<deadline;}
+        void sent(long now){if(!pending(now))deadline=now+WAIT_MS;}
+        void ready(){deadline=0;}
+        static boolean onOpen(boolean tablet,boolean extend,boolean enabled,boolean configured){
+            return !tablet && extend && enabled && configured;
+        }
+    }
     enum Step { WAIT, PERMISSION, ALLOW, SWITCH, READY }
     static final int LIMIT=3;
     static final long SWITCH_MS=6000;

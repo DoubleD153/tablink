@@ -115,6 +115,7 @@ public class Main extends Activity {
         }
         return;
     }
+    managerStart.ready();
     startFailed=false;
     if(dexTried||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
     manualDexUntil=0;
@@ -346,7 +347,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.17",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.18",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -365,7 +366,7 @@ public class Main extends Activity {
     second=new CheckBox(this);
     second.setText("Extend screen");
     second.setChecked(!tablet&&prefs.getBoolean("extend11",true));
-    second.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("extend11",on).apply());
+    second.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("extend11",on).apply();if(on)startOnOpen();});
     box.addView(second);
     phoneControls=tablet?null:new PhoneControls(this,box);
     dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
@@ -373,7 +374,7 @@ public class Main extends Activity {
         if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
         else if(requestShizuku()){
             dexTried=false;
-            manualDexUntil=SystemClock.elapsedRealtime()+35000;
+            manualDexUntil=SystemClock.elapsedRealtime()+Startup.ManagerStart.WAIT_MS+1000;
             nextShizukuStart=manualDexUntil+10000;
             Toast.makeText(this,"Starting Shizuku…",Toast.LENGTH_SHORT).show();
         }
@@ -391,6 +392,7 @@ public class Main extends Activity {
     home=new Button(this);home.setOnClickListener(v->{
         if(assisted.usingGameDisplay()) {
             new AlertDialog.Builder(this).setTitle("Close tablet display?")
+                    .setOnKeyListener((dialog,key,event)->blockPad(event))
                     .setMessage("Save game progress first. This returns to the test picture.")
                     .setPositiveButton("Close display",(d,w)->{dexStopped=true;assisted.cancel();})
                     .setNegativeButton("Cancel",null).show();
@@ -436,6 +438,14 @@ public class Main extends Activity {
         if(!busy&&!Host.active)options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
     });
     if(!tablet){
+        CheckBox opening=new CheckBox(this);
+        opening.setText("Start Shizuku when TabLink opens");
+        opening.setChecked(prefs.getBoolean("startOnOpen",prefs.getBoolean("prepareShizuku",true)));
+        opening.setOnCheckedChangeListener((v,on)->{
+            prefs.edit().putBoolean("startOnOpen",on).apply();
+            if(on)startOnOpen();
+        });
+        options.addView(opening);
         CheckBox auto=new CheckBox(this);
         auto.setText("Prepare Shizuku on Connect • Extend");
         auto.setChecked(prefs.getBoolean("prepareShizuku",true));
@@ -444,6 +454,13 @@ public class Main extends Activity {
         Button key=new Button(this);key.setAllCaps(false);key.setText("Shizuku auto-start key");
         key.setOnClickListener(v->ShizukuStart.edit(this));
         options.addView(key);
+        startupInfo=label(options,"",14,0xffbed1df);
+        Button manager=new Button(this);
+        manager.setAllCaps(false);
+        manager.setText("Open Shizuku for boot settings");
+        manager.setOnClickListener(v->phoneControls.openShizuku());
+        options.addView(manager);
+        refreshStartupStatus();
         CheckBox startDex=new CheckBox(this);
         startDex.setText("Start DeX automatically and black out this screen");
         startDex.setChecked(prefs.getBoolean("autoDex",true));
@@ -570,8 +587,27 @@ public class Main extends Activity {
     }
     connectUsb();
  }
- private long nextShizukuStart, startTime;
- private boolean retried;
+ private TextView startupInfo;
+ private static final Startup.ManagerStart managerStart=new Startup.ManagerStart();
+ private long nextShizukuStart;
+ void automationChanged(){
+    stopShizukuWait();
+    managerStart.ready();
+    startFailed=false;
+    nextShizukuStart=0;
+    refreshStartupStatus();
+ }
+ void refreshStartupStatus(){
+    if(!tablet&&startupInfo!=null)startupInfo.setText(ShizukuStart.startupStatus(this));
+ }
+ private void startOnOpen(){
+    if(tablet||!resumed||waitingForManager||busy||Host.active||startingShizuku)return;
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    boolean enabled=prefs.getBoolean("startOnOpen",prefs.getBoolean("prepareShizuku",true));
+    if(!Startup.ManagerStart.onOpen(tablet,second.isChecked(),enabled,ShizukuStart.configured(this)))return;
+    if(!rikka.shizuku.Shizuku.pingBinder())requestShizuku();
+    else managerStart.ready();
+ }
  boolean startingShizuku, startFailed;
  void stopShizukuWait(){
     ui.removeCallbacks(pollShizuku);
@@ -579,11 +615,14 @@ public class Main extends Activity {
  }
  boolean requestShizuku(){
     if(startingShizuku)return true;
-    if(!ShizukuStart.send(this))return false;
-    startTime=SystemClock.elapsedRealtime();
-    nextShizukuStart=startTime+35000;
+    long now=SystemClock.elapsedRealtime();
+    if(!managerStart.pending(now)){
+        if(!ShizukuStart.send(this))return false;
+        managerStart.sent(now);
+    }
+    nextShizukuStart=now+Startup.ManagerStart.WAIT_MS;
     startingShizuku=true;
-    startFailed=retried=false;
+    startFailed=false;
     ui.postDelayed(pollShizuku,500);
     return true;
  }
@@ -591,21 +630,17 @@ public class Main extends Activity {
     public void run(){
         if(!startingShizuku||isDestroyed()||isFinishing())return;
         if(rikka.shizuku.Shizuku.pingBinder()){
+            managerStart.ready();
             stopShizukuWait();
             if(!Host.active&&!busy)Toast.makeText(Main.this,"Shizuku running",Toast.LENGTH_SHORT).show();
             return;
         }
-        long elapsed=SystemClock.elapsedRealtime()-startTime;
-        if(elapsed>=30000){
+        if(!managerStart.pending(SystemClock.elapsedRealtime())){
             stopShizukuWait();
             startFailed=true;
             manualDexUntil=0;
             Toast.makeText(Main.this,ShizukuStart.help(Main.this),Toast.LENGTH_LONG).show();
             return;
-        }
-        if(elapsed>=12000&&!retried&&resumed){
-            retried=true;
-            ShizukuStart.send(Main.this);
         }
         ui.postDelayed(this,500);
     }
@@ -710,17 +745,27 @@ public class Main extends Activity {
     }
  };
  protected void onResume(){
-    super.onResume();resumed=true;refresh.run();
+    super.onResume();resumed=true;
+    refreshStartupStatus();
+    startOnOpen();
+    refresh.run();
     if(waitingForManager)ui.postDelayed(checkManager,rikka.shizuku.Shizuku.pingBinder()?0:1500);
  }
  protected void onPause(){
     resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);ui.removeCallbacks(checkManager);super.onPause();
  }
+ boolean blockPad(KeyEvent event){
+    return !tablet && assisted!=null && assisted.desktopActive() && PadEvents.fromController(event);
+ }
  @Override public boolean dispatchKeyEvent(KeyEvent event){
+    if(blockPad(event))return true;
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchKeyEvent(event);
  }
  @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+    if(!tablet && assisted!=null && assisted.desktopActive()
+            && (event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                || event.isFromSource(InputDevice.SOURCE_GAMEPAD)))return true;
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchGenericMotionEvent(event);
  }
@@ -1021,7 +1066,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.17").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.18").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

@@ -111,6 +111,7 @@ final class PhoneControls {
             if (targets[i] == Host.videoRate) selected = i;
         }
         new AlertDialog.Builder(activity).setTitle("Bitrate for this session")
+                .setOnKeyListener((dialog,key,event)->activity.blockPad(event))
                 .setSingleChoiceItems(labels, selected, (dialog,index) -> {
                     Host.changeRate(targets[index]);
                     dialog.dismiss();

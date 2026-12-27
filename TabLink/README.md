@@ -1,4 +1,9 @@
-# TabLink USB 1.17
+# TabLink USB 1.18
+
+## Changes in 1.18
+On the phone, enable Extend screen and Start Shizuku when TabLink opens. Save the automation key from thedjchi/Shizuku. App launch and USB connection share a single start request for up to 60 seconds. To start after a reboot, use Open Shizuku for boot settings and enable Start on boot and Watchdog in the manager. TabLink shows whether the key is saved and checks the manager's background start permission and boot setting. Stock Shizuku still needs a manual start.
+
+While the DeX display is starting or active, TabLink ignores controller input delivered to its phone menus. Touch still works. If the phone has focus, tap the tablet to return focus to DeX.
 
 ## Changes in 1.17
 On the tablet, tap ⋮ → Shadow detail during playback. Natural (default) gently smooths grain in dark regions. Deep darkens them further. Compare with Off on the same scene. The grayscale reference is drawn by the tablet outside the video, so its first block shows the darkest black your screen can display. For the lowest latency select Off, disable GPU sharpening and reconnect. Compatibility mode skips both GPU filters.
@@ -6,7 +11,7 @@ On the tablet, tap ⋮ → Shadow detail during playback. Natural (default) gent
 The phone requests BT.709 limited-range SDR for AVC, with automatic fallback to the previous configuration. Bright scenes keep their original levels. No previous video frames are blended.
 
 ## Changes in 1.16
-With an automation key, USB setup and Shizuku startup run together. TabLink checks for a live service for 30 seconds and retries once after 12 seconds when foregrounded. If startup fails, tap Shizuku → Retry or Open. The external manager is still required. The thedjchi fork needs its background start permission and a successful manual start using Wireless debugging.
+With an automation key, USB setup and Shizuku startup run together. If startup fails, tap Shizuku → Retry or Open. The external manager is still required. The thedjchi fork needs its background start permission and a successful manual start using Wireless debugging.
 
 With independent lock enabled, TabLink requests a screen wake lock for the new tablet display group only. Check the phone status for the result. This can increase battery use. Samsung may still suspend playback. The encoder uses the previous one-second keyframe interval again. For 1920 × 1200 on a Tab A9+, choose 16:10, Sharp or Maximum, and leave Battery saver off.
 
