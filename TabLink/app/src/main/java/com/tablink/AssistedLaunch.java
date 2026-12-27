@@ -7,6 +7,10 @@ import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.view.Surface;
+import android.view.Display;
+import android.hardware.display.DisplayManager;
+import android.util.DisplayMetrics;
 import android.widget.Toast;
 import rikka.shizuku.Shizuku;
 
@@ -22,7 +26,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(16);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(17);
     }
 
     void offer(ComponentName target, int display) {
@@ -30,17 +34,24 @@ final class AssistedLaunch {
             Toast.makeText(activity, "A launch is already pending", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(activity).setTitle("Try Shizuku?")
-                .setMessage("Android blocked " + target.getPackageName() + " on display " + display
-                        + ". Shizuku gives TabLink debugging privileges to request this launch. "
-                        + "The game may still open on the phone.")
+        new AlertDialog.Builder(activity).setTitle("Open with Shizuku")
+                .setMessage("Game display requests separate input focus for " + target.getPackageName()
+                        + " using Shizuku’s debugging privileges. Stopping it closes the game display. "
+                        + "Standard uses the original Extend screen.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Use Shizuku", (dialog, which) -> {
-                    if (Host.panel != display || pending != null) return;
-                    cancel();
-                    pending = new Attempt(target, display);
-                    pending.start();
-                }).show();
+                .setNeutralButton("Standard", (d, w) -> begin(target, display, false))
+                .setPositiveButton("Game display", (d, w) -> begin(target, display, true)).show();
+    }
+
+    private void begin(ComponentName target, int display, boolean ownFocus) {
+        if (Host.panel != display || pending != null) return;
+        cancel();
+        pending = new Attempt(target, display, ownFocus);
+        pending.start();
+    }
+
+    boolean usingGameDisplay() {
+        return (session != null && session.ownFocus) || (pending != null && pending.ownFocus);
     }
 
     void cancel() {
@@ -58,24 +69,33 @@ final class AssistedLaunch {
                 // The Shizuku process may already have stopped.
             }
         }
+        if (old.switched) {
+            Host.onGameStop = null;
+            Host.restorePanel(old.display);
+        }
     }
 
     private final class Attempt implements ServiceConnection, Shizuku.OnRequestPermissionResultListener {
         final ComponentName target;
         final int display;
+        final boolean ownFocus;
+        boolean switched;
+        int launchId;
         final Runnable timeout = () -> finish("Shizuku timed out. Check permission and retry.");
         boolean bound;
         IPanelLauncher service;
 
-        Attempt(ComponentName target, int display) {
+        Attempt(ComponentName target, int display, boolean ownFocus) {
             this.target = target;
             this.display = display;
+            this.ownFocus = ownFocus;
+            launchId = display;
         }
 
         void start() {
             try {
                 if (!Shizuku.pingBinder()) {
-                    finish("Start Shizuku on the phone, then reopen TabLink 1.4 Test.");
+                    finish("Start Shizuku on the phone, then reopen TabLink 1.5 Test.");
                     return;
                 }
                 if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -93,7 +113,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.4 Test in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.5 Test in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -119,10 +139,32 @@ final class AssistedLaunch {
                 return;
             }
             service = IPanelLauncher.Stub.asInterface(binder);
+            DisplayMetrics metrics = new DisplayMetrics();
+            Surface output;
+            try {
+                Display original = activity.getSystemService(DisplayManager.class).getDisplay(display);
+                if (original == null) throw new IllegalStateException("Extend display closed");
+                original.getRealMetrics(metrics);
+                output = ownFocus ? Host.takeGameSurface(display) : null;
+                if (ownFocus && output == null) throw new IllegalStateException("Encoder unavailable");
+                if (ownFocus) {
+                    switched = true;
+                    Host.onGameStop = AssistedLaunch.this::cancel;
+                    Host.panelNote = "Starting game display…";
+                }
+            } catch (RuntimeException ex) {
+                finish(ex.toString());
+                return;
+            }
             new Thread(() -> {
                 try {
+                    if (ownFocus) {
+                        launchId = service.createGameDisplay(output, metrics.widthPixels,
+                                metrics.heightPixels, metrics.densityDpi);
+                        if (Host.panel != display) return;
+                    }
                     String result = service.launch(
-                            target.getPackageName(), target.getClassName(), display);
+                            target.getPackageName(), target.getClassName(), launchId);
                     main.post(() -> finish(result));
                 } catch (Exception ex) {
                     main.post(() -> finish(ex.toString()));
@@ -151,7 +193,9 @@ final class AssistedLaunch {
                 session = this;
                 pending = null;
                 Host.home(false);
-                Host.panelNote = "When the game appears, tap Focus game. Use the controller without touching the phone.";
+                Host.panelNote = ownFocus
+                        ? "Game display " + launchId + " • Try the controller, then Try controller relay if needed."
+                        : "When the game appears, tap Focus game. Use the controller without touching the phone.";
                 try {
                     int uid = activity.getPackageManager().getApplicationInfo(target.getPackageName(), 0).uid;
                     pad.attach(service, display, uid);

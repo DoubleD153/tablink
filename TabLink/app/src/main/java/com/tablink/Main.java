@@ -122,7 +122,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.4 TEST",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.5 TEST",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -142,7 +142,14 @@ public class Main extends Activity {
     second.setChecked(!tablet&&prefs.getBoolean("extend11",false));
     second.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("extend11",on).apply());
     box.addView(second);
-    home=new Button(this);home.setOnClickListener(v->Host.home(!Host.panelVisible));box.addView(home);
+    home=new Button(this);home.setOnClickListener(v->{
+        if(assisted.usingGameDisplay()) {
+            new AlertDialog.Builder(this).setTitle("Close game display?")
+                    .setMessage("Save game progress first. This returns to the test picture.")
+                    .setPositiveButton("Close display",(d,w)->assisted.cancel())
+                    .setNegativeButton("Cancel",null).show();
+        } else Host.home(!Host.panelVisible);
+    });box.addView(home);
     probe=new Button(this);probe.setText("Test app launch");
     probe.setOnClickListener(v->launchOnPanel(new Intent(this,Welcome.class)));box.addView(probe);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
@@ -223,7 +230,8 @@ public class Main extends Activity {
     }
     testSound.setVisibility(!tablet&&Host.connected?View.VISIBLE:View.GONE);
     int panel=Host.panel;
-    launch.setVisibility(!tablet&&Host.active&&panel>0?View.VISIBLE:View.GONE);
+    boolean gaming=assisted.usingGameDisplay();
+    launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
     if(assisted.pad.stale(panel))assisted.cancel();
     if(Host.panelVisible)assisted.pad.stop();
@@ -234,12 +242,12 @@ public class Main extends Activity {
     second.setVisibility(tablet||Host.active?View.GONE:View.VISIBLE);
     second.setEnabled(!busy);
     home.setVisibility(live?View.VISIBLE:View.GONE);
-    probe.setVisibility(live?View.VISIBLE:View.GONE);
-    String toggle=Host.panelVisible?"Hide test picture":"Show test picture";
+    probe.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
+    String toggle=gaming?"Close game display":Host.panelVisible?"Hide test picture":"Show test picture";
     if(!toggle.contentEquals(home.getText()))home.setText(toggle);
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
-        String focus=assisted.pad.available()?(hasWindowFocus()?"\nPhone has focus":"\nPhone released focus"):"";
+        String focus=assisted.pad.available()&&!gaming?(hasWindowFocus()?"\nPhone has focus":"\nPhone released focus"):"";
         String line=Host.panelNote+focus+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
         if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
     }
@@ -557,7 +565,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.4 Test").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.5 Test").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

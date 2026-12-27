@@ -29,7 +29,9 @@ final class PadRelay {
     boolean available() { return service != null && display == Host.panel; }
     boolean enabled() { return active != null; }
     String status() {
-        return active == null ? "" : "\nPhone received: " + received + " • Android accepted: " + active.count;
+        if (active == null) return "";
+        String waiting = received > active.count ? "\nWaiting for Android to confirm input…" : "";
+        return "\nPhone received: " + received + " • Android accepted: " + active.count + waiting;
     }
 
     void focusGame() {

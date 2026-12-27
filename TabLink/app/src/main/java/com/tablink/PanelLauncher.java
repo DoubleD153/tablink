@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import java.lang.reflect.Method;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -13,6 +14,17 @@ import java.util.concurrent.TimeUnit;
 
 /** Runs only in the Shizuku user service. No shell command strings or USB input. */
 public final class PanelLauncher extends IPanelLauncher.Stub {
+    private final GameDisplay game = new GameDisplay();
+
+    @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density) {
+        try {
+            return game.open(surface, width, height, density);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Game display: " + (ex.getCause() == null ? ex : ex.getCause()));
+        } finally {
+            surface.release();
+        }
+    }
     private int panel = -1;
     private String launchedPackage;
     private int uid = -1;
@@ -29,6 +41,9 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
                     .getMethod("asInterface", IBinder.class).invoke(null, binder);
             // Move the tablet's top task to the front so Android routes the physical pad itself.
             tasks.getMethod("focusTopTask", int.class).invoke(manager, panel);
+            if (game.active()) {
+                return "Focus requested on game display " + panel + ". Try the controller or start the relay.";
+            }
             Method focused = tasks.getMethod("getFocusedRootTaskInfo");
             int actual = -1;
             for (int attempt = 0; attempt < 8; attempt++) {
@@ -92,6 +107,7 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
     }
 
     @Override public void destroy() {
+        game.close();
         System.exit(0);
     }
 

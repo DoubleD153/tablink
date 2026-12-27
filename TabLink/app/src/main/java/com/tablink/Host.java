@@ -17,6 +17,21 @@ public class Host extends Service {
  static volatile int frameCount;
  static volatile boolean panelVisible;
  private static Host currentHost;
+ static Runnable onGameStop;
+ static Surface takeGameSurface(int expected){
+    Host host=currentHost;
+    if(host==null||panel!=expected||!host.running||host.destroyed||host.display==null
+            ||host.surface==null||!host.surface.isValid())return null;
+    host.hideCard();
+    host.display.setSurface(null);
+    return host.surface;
+ }
+ static void restorePanel(int expected){
+    Host host=currentHost;
+    if(host==null||panel!=expected||!host.running||host.destroyed)return;
+    host.cleanup(()->host.display.setSurface(host.surface));
+    host.showCard();
+ }
  private final Handler main=new Handler(Looper.getMainLooper());
  private PanelScreen card;
  private boolean usbOnly;
@@ -46,6 +61,7 @@ public class Host extends Service {
  void stopPanel(){
     if(currentHost!=this)return;
     hideCard();panel=-1;connected=false;currentHost=null;
+    if(onGameStop!=null)onGameStop.run();
  }
  void startPanel(int w,int h)throws IOException{
     DisplayManager dm=getSystemService(DisplayManager.class);
