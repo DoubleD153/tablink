@@ -4,6 +4,13 @@ public class Main extends Activity {
  volatile Direct socket;
  TextView status,overlay;
  boolean watching,busy;
+ boolean preparingLauncher,waitingForManager;
+ private final Runnable checkManager = () -> {
+    if(!waitingForManager || !this.resumed)return;
+    waitingForManager=false;
+    if(rikka.shizuku.Shizuku.pingBinder())this.assisted.prepare();
+    else launcherPrepared("Shizuku is still stopped. Continuing with standard USB.");
+ };
  Button launch,testSound,controller,focusGame;
  boolean independent,filterOn;
  CheckBox second;
@@ -161,16 +168,14 @@ public class Main extends Activity {
     return manager.createScreenCaptureIntent();
  }
 
- private boolean nativeDecoder(MediaCodec decoder){
+ private boolean nativeDecoder(){
     try{
-        MediaCodecInfo info=decoder.getCodecInfo();
         android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         int w=Math.max(metrics.widthPixels,metrics.heightPixels);
         int h=Math.min(metrics.widthPixels,metrics.heightPixels);
         return w>=1920 && h>=1200 && Math.abs((float)w/h-1.6f)<0.03f
-                && info.isHardwareAccelerated() && info.getCapabilitiesForType("video/avc")
-                .getVideoCapabilities().areSizeAndRateSupported(1920,1200,60);
+                && VideoDecoder.native60();
     }catch(RuntimeException unavailable){return false;}
  }
  int mode,sourceW=16,sourceH=9;
@@ -213,7 +218,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.6",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.7",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -222,7 +227,8 @@ public class Main extends Activity {
     primary.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff74e2c8));
     box.addView(primary,new LinearLayout.LayoutParams(-1,-2));
     primary.setOnClickListener(v->{
-        if(Host.active){stopService(new Intent(this,Host.class));return;}
+        if(Host.active){assisted.reset();stopService(new Intent(this,Host.class));return;}
+        if(preparingLauncher){cancelAttempt("Connection cancelled.");return;}
         if(attempt!=null){cancelAttempt("Cancelled. Tap Connect to retry.");return;}
         if(!busy)begin();
     });
@@ -282,10 +288,20 @@ public class Main extends Activity {
         if(!busy&&!Host.active)options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
     });
     if(!tablet){
+        CheckBox auto=new CheckBox(this);
+        auto.setText("Prepare Shizuku on Connect • Extend");
+        auto.setChecked(prefs.getBoolean("prepareShizuku",true));
+        auto.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("prepareShizuku",on).apply());
+        options.addView(auto);
         label(options,"Extended display size",15,0xffbed1df);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
-        label(options,"Auto selects 1920 × 1200 with a compatible 1.6 tablet and Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
+        label(options,"Auto selects 1920 × 1200 on compatible tablets with Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
     }else{
+        CheckBox compatible=new CheckBox(this);
+        compatible.setText("Compatibility mode • standard decoder, 1080p with Auto");
+        compatible.setChecked(prefs.getBoolean("safeDecoder",false));
+        compatible.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("safeDecoder",on).apply());
+        options.addView(compatible);
         CheckBox speaker=new CheckBox(this);
         speaker.setText("Prefer tablet speakers over headphones");
         speaker.setChecked(prefs.getBoolean("speaker",false));
@@ -337,10 +353,13 @@ public class Main extends Activity {
         String line=Host.panelNote+focus+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
         if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
     }
-    String text=Host.active?"Stop sharing":attempt!=null?"Cancel":busy?"Starting…":"Connect";
+    String text=Host.active?"Stop sharing":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":"Connect";
     if(!text.contentEquals(primary.getText()))primary.setText(text);
  }
  void cancelAttempt(String message){
+    preparingLauncher=waitingForManager=false;
+    ui.removeCallbacks(checkManager);
+    assisted.reset();
     attempt=null;busy=false;Host.state=message;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);updateAction();
  }
@@ -354,6 +373,29 @@ public class Main extends Activity {
     }
     busy=true;
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    if(!tablet && independent && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
+        preparingLauncher=true;
+        Host.state="Preparing Shizuku for Game display…";
+        updateAction();
+        if(rikka.shizuku.Shizuku.pingBinder()){
+            assisted.prepare();
+        }else if(getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api")!=null){
+            waitingForManager=true;
+            Host.state="Start Shizuku, then return here to continue.";
+            Toast.makeText(this,Host.state,Toast.LENGTH_LONG).show();
+            if(!phoneControls.openShizuku())launcherPrepared("Continuing with standard USB.");
+        }else launcherPrepared("Shizuku is unavailable. Continuing with standard USB.");
+        return;
+    }
+    connectUsb();
+ }
+ void launcherPrepared(String error){
+    if(!preparingLauncher || isFinishing() || isDestroyed())return;
+    preparingLauncher=waitingForManager=false;
+    if(!error.isEmpty())Toast.makeText(this,error,Toast.LENGTH_LONG).show();
+    connectUsb();
+ }
+ private void connectUsb(){
     Startup a=new Startup();attempt=a;updateAction();
     long end=SystemClock.elapsedRealtime()+90000;
     Host.state="Checking USB…";
@@ -441,8 +483,13 @@ public class Main extends Activity {
         ui.postDelayed(this,300);
     }
  };
- protected void onResume(){super.onResume();resumed=true;refresh.run();}
- protected void onPause(){resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);super.onPause();}
+ protected void onResume(){
+    super.onResume();resumed=true;refresh.run();
+    if(waitingForManager)ui.postDelayed(checkManager,rikka.shizuku.Shizuku.pingBinder()?0:1500);
+ }
+ protected void onPause(){
+    resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);ui.removeCallbacks(checkManager);super.onPause();
+ }
  @Override public boolean dispatchKeyEvent(KeyEvent event){
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchKeyEvent(event);
@@ -451,7 +498,7 @@ public class Main extends Activity {
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchGenericMotionEvent(event);
  }
- protected void onDestroy(){assisted.cancel();attempt=null;disconnect();super.onDestroy();}
+ protected void onDestroy(){assisted.reset();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
     lastAudioPacket=0;
@@ -510,7 +557,10 @@ public class Main extends Activity {
  void disconnect(){
     Direct old=socket;
     socket=null;
-    if(old!=null)new Thread(old::close).start();
+    if(old!=null)new Thread(()->{
+        VideoDecoder.close(old);
+        old.close();
+    },"TabLink-disconnect").start();
  }
  void leave(){
     disconnect();
@@ -524,7 +574,6 @@ public class Main extends Activity {
  }
  void receive(Direct s,Surface surface){
     final DecodeStats meter=stats;
-    MediaCodec decoder=null;
     SoundPipe playback=null;
     Upscale filter=null;
     Thread rendering=null;
@@ -538,19 +587,14 @@ public class Main extends Activity {
         s.ready(true);
         stage="Waiting for phone header";
         long id=Wire.AUDIO_PEER | (new java.security.SecureRandom().nextLong() & 0xffffffffffL) | 1L;
-        decoder=MediaCodec.createDecoderByType("video/avc");
-        Wire.hello(s.out,id,nativeDecoder(decoder));
+        SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+        boolean conservative=prefs.getBoolean("safeDecoder",false);
+        Wire.hello(s.out,id,!conservative && nativeDecoder());
         DataInputStream in=s.in;
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
-        MediaFormat format=MediaFormat.createVideoFormat("video/avc",w,h);
-        format.setInteger(MediaFormat.KEY_PRIORITY,0);
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,Math.max(1024*1024,w*h));
-        if(Build.VERSION.SDK_INT>=30 && decoder.getCodecInfo().getCapabilitiesForType("video/avc")
-             .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency))
-            format.setInteger(MediaFormat.KEY_LOW_LATENCY,1);
         Surface target=surface;
         if(filterOn){
             filter=new Upscale();
@@ -565,9 +609,17 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket==s){encoded=(float)w/h;sourceW=w;sourceH=h;gpu=selected;resizeVideo();}
         });
-        decoder.configure(format,target,null,0);
-        decoder.start();
-        decoder.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+        MediaCodec decoder;
+        try{
+            decoder=VideoDecoder.open(s,target,w,h,()->socket==s,conservative);
+        }catch(IOException error){
+            if(socket==s && surface.isValid() && !conservative){
+                prefs.edit().putBoolean("safeDecoder",true).apply();
+                throw new IOException(error.getMessage()+"\nCompatibility mode enabled. Reconnect with Auto or 16:9 on the phone.");
+            }
+            throw error;
+        }
+        streamInfo+=" • "+decoder.getName();
         progress(s,"Paired. Waiting for video…");
         final MediaCodec codec=decoder;
         rendering=new Thread(()->{
@@ -687,7 +739,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.6").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.7").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
@@ -695,8 +747,8 @@ public class Main extends Activity {
             rendering.interrupt();
             try{rendering.join(500);}catch(InterruptedException e){Thread.currentThread().interrupt();}
         }
-        if(decoder!=null)try{decoder.release();}catch(RuntimeException e){android.util.Log.w("TabLink","Decoder cleanup",e);}
+        VideoDecoder.close(s);
         if(filter!=null)filter.close();}
  }
- @Override public void onBackPressed(){if(watching)leave();else if(attempt!=null)cancelAttempt("Cancelled.");else super.onBackPressed();}
+ @Override public void onBackPressed(){if(watching)leave();else if(attempt!=null||preparingLauncher)cancelAttempt("Cancelled.");else super.onBackPressed();}
 }

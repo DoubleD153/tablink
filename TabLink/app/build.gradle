@@ -4,11 +4,11 @@ android {
     compileSdk 35
     buildFeatures { aidl true }
     defaultConfig {
-        applicationId 'com.tablink.direct.sharp'
+        applicationId 'com.tablink.direct.reconnect'
         minSdk 29
         targetSdk 34
-        versionCode 18
-        versionName '1.6'
+        versionCode 19
+        versionName '1.7'
     }
 }
 dependencies {

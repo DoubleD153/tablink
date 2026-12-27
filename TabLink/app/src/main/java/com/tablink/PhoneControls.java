@@ -76,15 +76,17 @@ final class PhoneControls {
         }
     }
 
-    private void openShizuku() {
+    boolean openShizuku() {
         Intent launch = activity.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
         if (launch == null) launch = new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"));
         try {
             activity.startActivity(launch);
         } catch (android.content.ActivityNotFoundException missing) {
             Toast.makeText(activity, "Open the Shizuku app to start the service.", Toast.LENGTH_LONG).show();
+            return false;
         }
         nextCheck = 0;
+        return true;
     }
 
     private void chooseRate() {
@@ -114,7 +116,8 @@ final class PhoneControls {
         long now = SystemClock.elapsedRealtime();
         if (needService && now >= nextCheck) {
             boolean ready = Shizuku.pingBinder();
-            setText(shizuku, ready ? "Shizuku running" : "Open Shizuku • start service");
+            setText(shizuku, activity.assisted.ready() ? "Shizuku • launcher ready" :
+                    ready ? "Shizuku running" : "Open Shizuku • start service");
             shizuku.setEnabled(!ready);
             nextCheck = now + 1500;
         }

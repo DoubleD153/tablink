@@ -21,12 +21,31 @@ final class AssistedLaunch {
     private final Shizuku.UserServiceArgs args;
     private Attempt pending;
     private Attempt session;
+    private Attempt prepared;
     final PadRelay pad = new PadRelay();
 
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(18);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(19);
+    }
+
+    void prepare() {
+        reset();
+        pending = new Attempt(null, -1, false);
+        pending.start();
+    }
+
+    void reset() {
+        if (prepared != null) {
+            pending = prepared;
+            prepared = null;
+        }
+        cancel();
+    }
+
+    boolean ready() {
+        return prepared != null && prepared.service.asBinder().pingBinder();
     }
 
     void offer(ComponentName target, int display) {
@@ -46,8 +65,19 @@ final class AssistedLaunch {
     void begin(ComponentName target, int display, boolean ownFocus) {
         if (Host.panel != display || pending != null) return;
         cancel();
-        pending = new Attempt(target, display, ownFocus);
-        pending.start();
+        if (ready()) {
+            pending = prepared;
+            prepared = null;
+            pending.target = target;
+            pending.display = pending.launchId = display;
+            pending.ownFocus = ownFocus;
+            main.postDelayed(pending.timeout, 15000);
+            pending.launch();
+        } else {
+            reset();
+            pending = new Attempt(target, display, ownFocus);
+            pending.start();
+        }
     }
 
     boolean usingGameDisplay() {
@@ -76,9 +106,9 @@ final class AssistedLaunch {
     }
 
     private final class Attempt implements ServiceConnection, Shizuku.OnRequestPermissionResultListener {
-        final ComponentName target;
-        final int display;
-        final boolean ownFocus;
+        ComponentName target;
+        int display;
+        boolean ownFocus;
         boolean switched;
         int launchId;
         final Runnable timeout = () -> finish("Shizuku timed out. Check permission and retry.");
@@ -113,17 +143,17 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.6 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.7 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
-            if (Host.panel != display) {
+            if (target != null && Host.panel != display) {
                 cancel();
                 return;
             }
             main.removeCallbacks(timeout);
             main.postDelayed(timeout, 15000);
-            Host.panelNote = "Waiting for Shizuku…";
+            if (target != null) Host.panelNote = "Waiting for Shizuku…";
             try {
                 bound = true;
                 Shizuku.bindUserService(args, this);
@@ -134,11 +164,27 @@ final class AssistedLaunch {
 
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (pending != this) return;
+            if (binder == null || !binder.pingBinder()) {
+                finish("Shizuku service unavailable.");
+                return;
+            }
+            service = IPanelLauncher.Stub.asInterface(binder);
+            if (target == null) {
+                main.removeCallbacks(timeout);
+                Shizuku.removeRequestPermissionResultListener(this);
+                pending = null;
+                prepared = this;
+                activity.launcherPrepared("");
+                return;
+            }
+            launch();
+        }
+
+        void launch() {
             if (Host.panel != display) {
                 cancel();
                 return;
             }
-            service = IPanelLauncher.Stub.asInterface(binder);
             DisplayMetrics metrics = new DisplayMetrics();
             Surface output;
             try {
@@ -173,6 +219,10 @@ final class AssistedLaunch {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
+            if (prepared == this) {
+                reset();
+                return;
+            }
             if (session == this) {
                 cancel();
                 Host.panelNote = "Shizuku disconnected. Launch the game again.";
@@ -183,6 +233,11 @@ final class AssistedLaunch {
 
         void finish(String error) {
             if (pending != this) return;
+            if (target == null) {
+                cancel();
+                activity.launcherPrepared(error);
+                return;
+            }
             if (activity.isFinishing() || activity.isDestroyed() || Host.panel != display) {
                 cancel();
                 return;
