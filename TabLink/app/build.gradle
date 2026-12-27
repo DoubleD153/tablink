@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.tablink'
+    compileSdk 35
+    buildFeatures { aidl true }
+    defaultConfig {
+        applicationId 'com.tablink.direct.usblink'
+        minSdk 29
+        targetSdk 34
+        versionCode 20
+        versionName '1.8'
+    }
+}
+dependencies {
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+}

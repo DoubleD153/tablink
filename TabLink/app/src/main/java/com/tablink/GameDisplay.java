@@ -1,0 +1,61 @@
+package com.tablink;
+
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.os.IBinder;
+import android.view.Surface;
+import java.lang.reflect.Method;
+import java.util.concurrent.Executor;
+
+/** Display created inside the Shizuku user service. Its binder owns the display lifetime. */
+final class GameDisplay {
+    private Object manager;
+    private Object token;
+    private Method release;
+    boolean active() { return token != null; }
+
+    int open(Surface output, int width, int height, int density) throws Exception {
+        if (token != null) throw new IllegalStateException("Game display already active");
+        Class<?> api = Class.forName("android.hardware.display.IDisplayManager");
+        Class<?> callback = Class.forName("android.hardware.display.IVirtualDisplayCallback");
+        Class<?> config = Class.forName("android.hardware.display.VirtualDisplayConfig");
+        Class<?> builder = Class.forName(config.getName() + "$Builder");
+        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String.class).invoke(null, "display");
+        manager = Class.forName(api.getName() + "$Stub").getMethod("asInterface", IBinder.class)
+                .invoke(null, binder);
+        release = api.getMethod("releaseVirtualDisplay", callback);
+        Object lifecycle = Class.forName("android.hardware.display.DisplayManagerGlobal$VirtualDisplayCallback")
+                .getConstructor(VirtualDisplay.Callback.class, Executor.class).newInstance(null, null);
+        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+                | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                | flag("TRUSTED") | flag("OWN_FOCUS") | flag("DESTROY_CONTENT_ON_REMOVAL");
+        Object settings = builder.getConstructor(String.class, int.class, int.class, int.class)
+                .newInstance("TabLink Game", width, height, density);
+        builder.getMethod("setSurface", Surface.class).invoke(settings, output);
+        builder.getMethod("setFlags", int.class).invoke(settings, flags);
+        Object spec = builder.getMethod("build").invoke(settings);
+        Method create = api.getMethod("createVirtualDisplay", config, callback,
+                Class.forName("android.media.projection.IMediaProjection"), String.class);
+        int id = (int) create.invoke(manager, spec, lifecycle, null, "com.android.shell");
+        if (id <= 0) throw new IllegalStateException("Android refused the game display");
+        token = lifecycle;
+        return id;
+    }
+
+    private static int flag(String name) throws Exception {
+        return DisplayManager.class.getField("VIRTUAL_DISPLAY_FLAG_" + name).getInt(null);
+    }
+
+    void close() {
+        if (token == null) return;
+        try {
+            release.invoke(manager, token);
+        } catch (Exception ignored) {
+            // Android also releases the display on binder death.
+        } finally {
+            token = null;
+        }
+    }
+}

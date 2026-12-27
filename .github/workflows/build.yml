@@ -8,9 +8,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract source
-        run: unzip -o TabLink-v1.1-source.zip
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,6 +29,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      - name: Check streaming and display logic
+        working-directory: TabLink
+        run: |
+          javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile}.java tests/*.java
+          for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest; do
+            java -ea -cp out com.tablink.$t
+          done
 
       - name: Build APK
         working-directory: TabLink

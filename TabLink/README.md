@@ -1,0 +1,38 @@
+# TabLink USB 1.1
+Install 1.1 on both devices. Use a trusted direct data cable, both devices unlocked, USB tethering off. Transfers are not encrypted. Start with a low tablet media volume.
+
+## Mirror
+On the phone check Send game and media audio if desired. Direct decoding and Fast quality are the defaults. Enable GPU upscale + sharpen on the tablet before connecting if preferred. Tap Connect on both devices and accept the Android prompts. Tap the image for Full, Zoom or Fit. GPU mode interpolates and sharpens the image in one pass. It may add latency. Detail increases bitrate and device load. Try Balanced for stutter or Fast for minimum load.
+
+## Game Guard on the phone
+In mirror mode, choose Game Guard and grant Appear on top to TabLink USB. Return and choose Game Guard again to add the optional tile. After connecting and starting a game, use the phone Quick Settings tile, then close Quick Settings. Alternatively press Game Guard in the connected phone app, choose Start in 15 seconds and open the game. Hold anywhere near the middle of the phone display for two seconds to restore normal touch. Turning off the tile or stopping the stream also removes the overlay.
+
+This is an accidental touch guard. It keeps the phone unlocked. Never leave it unattended. Locking the phone ends Android capture. The overlay requests dimming and screen wake while streaming without changing global settings or taking gamepad focus. Android may ignore brightness requests or hide overlays in certain apps. Keep the controller paired to the phone. Keep system navigation accessible. If necessary lock the phone to stop sharing.
+
+On the tablet hold the picture to see decoder turnaround averaged over the last completed group of 30 rendered frames, plus a session count of skipped decoded frames. This excludes input, game, encoding, transfer, upscaling and physical display time.
+
+## Sound
+Android requires recording permission on the phone for playback capture. The microphone is not used. Other eligible playback may also be sent. The phone can still play audio. In the connected phone app tap Test tablet sound to send a brief tone over USB even with capture off. Long-press the picture to check the received audio. If no tone is audible check media volume and Bluetooth, or turn on Prefer tablet speakers in tablet settings before connecting. If you hear the tone but receive silence, check phone and game volume and try a different app. Some apps block capture.
+
+## Extend screen
+Update both devices. On the phone select Extend screen, leave audio off, and select Fast. On the tablet leave GPU sharpening off. Tap Connect on each device and keep the phone app visible. When audio is off, Extend uses the USB foreground service and a separate Android display. Turning on sound requires screen capture consent for playback audio. Mirroring still uses Android screen capture.
+
+1. Look for the color strip and running clock. This test picture is an Android Presentation shown on the phone’s virtual display. It travels through the same encoder and USB link as games. Check the encoded frame count on the phone. A rising count does not by itself confirm that the tablet is displaying content.
+2. Tap Test app launch. Look for App launch confirmed and the display number on the tablet. It verifies TabLink’s test activity. Android can still block other apps. Use Show test picture to check the link again. Hide the test picture to uncover a running app.
+3. Tap Open app on tablet and pick a game. Stop a previous phone instance first if Android keeps reusing it. Apps can return to the phone, refuse a secondary screen or retain controller focus there. If the screen stays black, report both devices’ status, including frame count and which test worked. Protected content can appear black. Disable Extend for mirroring.
+
+Extend uses a public own-content presentation display when available. A private fallback can limit external app launches. Keep sensitive apps closed. It does not provide Samsung DeX or inject input. Standard HD is the default. Optional 16:10 is under phone Settings.
+
+| Preset | Standard HD | Optional 16:10 |
+|---|---|---|
+| Detail | 1920 × 1080 | 1920 × 1200 |
+| Balanced | 1920 × 1080 | 1600 × 1000 |
+| Fast | 1280 × 720 | 1280 × 800 |
+
+## Checks
+Use JDK 17, Gradle 8.9 and Android SDK 35. Run gradle assembleDebug in TabLink.
+    
+    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup}.java tests/*.java
+    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest; do java -ea -cp out com.tablink.$t; done
+
+These local checks do not exercise Android hardware.

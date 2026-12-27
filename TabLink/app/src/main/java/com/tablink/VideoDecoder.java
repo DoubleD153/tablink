@@ -1,0 +1,103 @@
+package com.tablink;
+
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.media.MediaFormat;
+import android.os.Build;
+import android.util.Log;
+import android.view.Surface;
+import java.io.IOException;
+import java.util.function.BooleanSupplier;
+
+/** The tablet has one playback surface. Do not hold a decoder while waiting for USB. */
+final class VideoDecoder {
+    private static final String AVC = "video/avc";
+    private static Direct owner;
+    private static MediaCodec active;
+
+    static boolean native60() {
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
+            try {
+                if (info.getCapabilitiesForType(AVC).getVideoCapabilities()
+                        .areSizeAndRateSupported(1920,1200,60)) return true;
+            } catch (IllegalArgumentException unsupported) {
+                // This component decodes a different format.
+            }
+        }
+        return false;
+    }
+
+    static synchronized void close(Direct session) {
+        if (session != owner || active == null) return;
+        release(active);
+        active = null;
+        owner = null;
+    }
+
+    private static void release(MediaCodec codec) {
+        try { codec.release(); }
+        catch (RuntimeException error) { Log.w("TabLink","Decoder cleanup",error); }
+    }
+
+    private static String diagnostic(Exception error) {
+        if (error instanceof MediaCodec.CodecException) {
+            MediaCodec.CodecException codec = (MediaCodec.CodecException) error;
+            return codec.getDiagnosticInfo() + " (code " + codec.getErrorCode() + ")";
+        }
+        return error.toString();
+    }
+
+    private static String softwareDecoder(int width,int height) {
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder() || !info.isSoftwareOnly()) continue;
+            try {
+                if (info.getCapabilitiesForType(AVC).getVideoCapabilities().isSizeSupported(width,height))
+                    return info.getName();
+            } catch (IllegalArgumentException unsupported) {
+                // Not an AVC decoder.
+            }
+        }
+        return null;
+    }
+
+    static synchronized MediaCodec open(Direct session, Surface surface, int width, int height,
+            BooleanSupplier current, boolean conservative) throws IOException, InterruptedException {
+        if (!current.getAsBoolean()) throw new IOException("Connection closed");
+        if (active != null) close(owner);
+        StringBuilder errors = new StringBuilder(width + " × " + height + " AVC");
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt == 1) Thread.sleep(300);
+            if (!current.getAsBoolean() || !surface.isValid()) throw new IOException("Display surface closed");
+            String name = attempt == 2 ? softwareDecoder(width,height) : null;
+            if (attempt == 2 && name == null) break;
+            MediaCodec codec = null;
+            String step = "create";
+            try {
+                codec = name == null ? MediaCodec.createDecoderByType(AVC) : MediaCodec.createByCodecName(name);
+                name = codec.getName();
+                MediaFormat format = MediaFormat.createVideoFormat(AVC,width,height);
+                if (attempt == 0 && !conservative) {
+                    step = "options";
+                    format.setInteger(MediaFormat.KEY_PRIORITY,0);
+                    if (Build.VERSION.SDK_INT >= 30 && codec.getCodecInfo().getCapabilitiesForType(AVC)
+                            .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency))
+                        format.setInteger(MediaFormat.KEY_LOW_LATENCY,1);
+                }
+                step = "configure";
+                codec.configure(format,surface,null,0);
+                step = "start";
+                codec.start();
+                active = codec;
+                owner = session;
+                return codec;
+            } catch (IOException | RuntimeException error) {
+                if (codec != null) release(codec);
+                errors.append("\n").append(name == null ? "AVC" : name).append(" • ")
+                        .append(step).append(" • ").append(diagnostic(error));
+            }
+        }
+        throw new IOException(errors.toString());
+    }
+}
