@@ -1,6 +1,7 @@
 package com.tablink;
 
 import android.os.IBinder;
+import android.content.ComponentName;
 import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -13,9 +14,40 @@ import java.util.concurrent.TimeUnit;
 /** Runs only in the Shizuku user service. No shell command strings or USB input. */
 public final class PanelLauncher extends IPanelLauncher.Stub {
     private int panel = -1;
+    private String launchedPackage;
     private int uid = -1;
     private Object input;
     private Method setDisplay, inject;
+
+    @Override public synchronized String focusGame() {
+        if (panel <= 0 || launchedPackage == null) return "Launch a game on the tablet first.";
+        try {
+            IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "activity_task");
+            Class<?> tasks = Class.forName("android.app.IActivityTaskManager");
+            Object manager = Class.forName("android.app.IActivityTaskManager$Stub")
+                    .getMethod("asInterface", IBinder.class).invoke(null, binder);
+            // Move the tablet's top task to the front so Android routes the physical pad itself.
+            tasks.getMethod("focusTopTask", int.class).invoke(manager, panel);
+            Method focused = tasks.getMethod("getFocusedRootTaskInfo");
+            int actual = -1;
+            for (int attempt = 0; attempt < 8; attempt++) {
+                Thread.sleep(100);
+                Object task = focused.invoke(manager);
+                if (task == null) continue;
+                actual = task.getClass().getField("displayId").getInt(task);
+                ComponentName top = (ComponentName) task.getClass().getField("topActivity").get(task);
+                if (actual == panel && top != null && launchedPackage.equals(top.getPackageName())) {
+                    return "Game focused on display " + panel + ". Try the Xbox controller now.";
+                }
+            }
+            if (actual == panel) return "Tablet focused. Could not confirm the game. Try the controller.";
+            return "Game focus unconfirmed. Android reports display " + actual + ", expected " + panel + ".";
+        } catch (Exception ex) {
+            Throwable reason = ex.getCause() == null ? ex : ex.getCause();
+            return "Focus check failed: " + reason;
+        }
+    }
 
     @Override public synchronized String connectPad(int gameUid) {
         if (panel <= 0 || gameUid < 10000) return "Launch a game on the tablet first.";
@@ -82,13 +114,15 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     if (line.contains("Error") || line.contains("Exception") ||
-                            line.contains("Permission Denial") || line.startsWith("Warning:")) {
+                            line.contains("Permission Denial") || (line.startsWith("Warning:")
+                            && !line.contains("brought to the front") && !line.contains("intent has been delivered"))) {
                         return line.substring(0, Math.min(300, line.length()));
                     }
                 }
             }
             if (command.exitValue() != 0) return "Android exit code " + command.exitValue();
             panel = displayId;
+            launchedPackage = packageName;
             return "";
         } catch (Exception ex) {
             return ex.toString();

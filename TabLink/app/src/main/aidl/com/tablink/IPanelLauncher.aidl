@@ -8,4 +8,5 @@ interface IPanelLauncher {
     String connectPad(int gameUid) = 2;
     String button(in KeyEvent event) = 3;
     String axes(in MotionEvent event) = 4;
+    String focusGame() = 5;
 }

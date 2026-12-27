@@ -4,7 +4,7 @@ public class Main extends Activity {
  volatile Direct socket;
  TextView status,overlay;
  boolean watching,busy;
- Button launch,testSound,controller;
+ Button launch,testSound,controller,focusGame;
  boolean independent,filterOn;
  CheckBox second;
  Button home,probe;
@@ -122,7 +122,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.3 TEST",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.4 TEST",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -146,6 +146,10 @@ public class Main extends Activity {
     probe=new Button(this);probe.setText("Test app launch");
     probe.setOnClickListener(v->launchOnPanel(new Intent(this,Welcome.class)));box.addView(probe);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
+    focusGame=new Button(this);
+    focusGame.setText("Focus game • Xbox controller");
+    focusGame.setOnClickListener(v->assisted.pad.focusGame());
+    box.addView(focusGame);
     controller=new Button(this);
     controller.setOnClickListener(v->assisted.pad.toggle());
     box.addView(controller);
@@ -224,7 +228,8 @@ public class Main extends Activity {
     if(assisted.pad.stale(panel))assisted.cancel();
     if(Host.panelVisible)assisted.pad.stop();
     controller.setVisibility(live&&assisted.pad.available()&&!Host.panelVisible?View.VISIBLE:View.GONE);
-    String padLabel=assisted.pad.enabled()?"Disable Xbox controller":"Enable Xbox controller";
+    focusGame.setVisibility(controller.getVisibility());
+    String padLabel=assisted.pad.enabled()?"Stop controller relay":"Try controller relay";
     if(!padLabel.contentEquals(controller.getText()))controller.setText(padLabel);
     second.setVisibility(tablet||Host.active?View.GONE:View.VISIBLE);
     second.setEnabled(!busy);
@@ -234,7 +239,8 @@ public class Main extends Activity {
     if(!toggle.contentEquals(home.getText()))home.setText(toggle);
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
-        String line=Host.panelNote+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
+        String focus=assisted.pad.available()?(hasWindowFocus()?"\nPhone has focus":"\nPhone released focus"):"";
+        String line=Host.panelNote+focus+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
         if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
     }
     String text=Host.active?"Stop sharing":attempt!=null?"Cancel":busy?"Starting…":"Connect";
@@ -551,7 +557,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.3 Test").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.4 Test").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

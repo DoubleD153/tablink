@@ -8,10 +8,14 @@ final class PadEvents {
     static boolean accept(KeyEvent event) {
         int key = event.getKeyCode();
         boolean dpad = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER;
-        return (event.isFromSource(InputDevice.SOURCE_GAMEPAD)
+        if (KeyEvent.isGamepadButton(key)) return true;
+        if (!dpad) return false;
+        InputDevice device = event.getDevice();
+        return event.isFromSource(InputDevice.SOURCE_GAMEPAD)
                 || event.isFromSource(InputDevice.SOURCE_JOYSTICK)
-                || (dpad && event.isFromSource(InputDevice.SOURCE_DPAD)))
-                && (dpad || KeyEvent.isGamepadButton(key));
+                || event.isFromSource(InputDevice.SOURCE_DPAD)
+                || (device != null && (device.supportsSource(InputDevice.SOURCE_GAMEPAD)
+                || device.supportsSource(InputDevice.SOURCE_JOYSTICK)));
     }
 
     static boolean accept(MotionEvent event) {

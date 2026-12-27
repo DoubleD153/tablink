@@ -22,7 +22,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(15);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(16);
     }
 
     void offer(ComponentName target, int display) {
@@ -75,7 +75,7 @@ final class AssistedLaunch {
         void start() {
             try {
                 if (!Shizuku.pingBinder()) {
-                    finish("Start Shizuku on the phone, then reopen TabLink 1.3 Test.");
+                    finish("Start Shizuku on the phone, then reopen TabLink 1.4 Test.");
                     return;
                 }
                 if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -93,7 +93,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.3 Test in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.4 Test in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -151,7 +151,7 @@ final class AssistedLaunch {
                 session = this;
                 pending = null;
                 Host.home(false);
-                Host.panelNote = "Check the tablet, then tap Enable Xbox controller.";
+                Host.panelNote = "When the game appears, tap Focus game. Use the controller without touching the phone.";
                 try {
                     int uid = activity.getPackageManager().getApplicationInfo(target.getPackageName(), 0).uid;
                     pad.attach(service, display, uid);

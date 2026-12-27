@@ -14,6 +14,9 @@ final class PadRelay {
     private IPanelLauncher service;
     private int display, uid;
     private volatile Forwarder active;
+    private int received;
+    private int focusRequest;
+    private boolean focusing;
 
     void attach(IPanelLauncher launcher, int panel, int gameUid) {
         stop();
@@ -25,18 +28,47 @@ final class PadRelay {
     boolean stale(int panel) { return service != null && display != panel; }
     boolean available() { return service != null && display == Host.panel; }
     boolean enabled() { return active != null; }
-    String status() { return active == null ? "" : "\nController events accepted: " + active.count; }
+    String status() {
+        return active == null ? "" : "\nPhone received: " + received + " • Android accepted: " + active.count;
+    }
+
+    void focusGame() {
+        if (!available() || focusing || Host.panelVisible) return;
+        stop();
+        int request = ++focusRequest;
+        IPanelLauncher launcher = service;
+        focusing = true;
+        Host.panelNote = "Requesting game focus…";
+        new Thread(() -> {
+            String message;
+            try {
+                message = launcher.focusGame();
+            } catch (Exception ex) {
+                message = "Focus failed: " + ex;
+            }
+            String result = message;
+            main.post(() -> {
+                if (request != focusRequest) return;
+                focusing = false;
+                if (available() && !Host.panelVisible) Host.panelNote = result;
+            });
+        }, "GameFocus").start();
+    }
 
     void detach() {
+        focusRequest++;
+        focusing = false;
         stop();
         service = null;
     }
 
     void toggle() {
+        if (focusing) return;
         if (enabled()) {
             stop();
         } else if (available() && !Host.panelVisible) {
             Forwarder next = new Forwarder(service, display);
+            received = 0;
             active = next;
             int target = uid;
             Host.panelNote = "Connecting controller…";
@@ -65,6 +97,7 @@ final class PadRelay {
     boolean forward(KeyEvent event) {
         Forwarder route = active;
         if (route == null || !route.current() || !PadEvents.accept(event)) return false;
+        received++;
         KeyEvent copy = new KeyEvent(event);
         route.worker.post(() -> route.key(copy));
         return true;
@@ -73,6 +106,7 @@ final class PadRelay {
     boolean forward(MotionEvent event) {
         Forwarder route = active;
         if (route == null || !route.current() || !PadEvents.accept(event)) return false;
+        received++;
         MotionEvent copy = MotionEvent.obtainNoHistory(event);
         route.worker.post(() -> route.move(copy));
         return true;
@@ -104,7 +138,7 @@ final class PadRelay {
             main.post(() -> {
                 if (active != this) return;
                 stop();
-                Host.panelNote = "Controller • " + error;
+                Host.panelNote = "Phone received: " + received + " • Android accepted: " + count + "\n" + error;
             });
         }
 
