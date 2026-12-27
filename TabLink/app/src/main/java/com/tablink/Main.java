@@ -4,67 +4,16 @@ public class Main extends Activity {
  volatile Direct socket;
  TextView status,overlay;
  boolean watching,busy;
- boolean preparingLauncher,waitingForManager;
- private final Runnable checkManager = () -> {
-    if(!waitingForManager || !this.resumed)return;
-    waitingForManager=false;
-    if(rikka.shizuku.Shizuku.pingBinder())this.assisted.prepare();
-    else launcherPrepared("Shizuku is still stopped. Continuing with standard USB.");
- };
- Button dex,launch,testSound,controller,focusGame;
+ boolean preparingLauncher;
+ Button dex;
  boolean independent,filterOn;
- CheckBox second;
- Button home,probe;
  Spinner shape;
- TextView panelInfo;
  Upscale gpu;
  float encoded=16f/9f;
  volatile String audioState="Waiting for audio";
  AssistedLaunch assisted;
- void launchOnPanel(Intent intent){
-    int id=Host.panel;
-    if(id<1||intent==null)return;
-    assisted.cancel();
-    boolean restore=Host.panelVisible;
-    try{
-        if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS))
-            throw new IllegalStateException("Android has disabled app launches on extra displays");
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-        if(!getSystemService(ActivityManager.class).isActivityStartAllowedOnDisplay(this,id,intent)){
-            if(!getPackageName().equals(intent.getComponent().getPackageName())){
-                assisted.offer(intent.getComponent(),id);
-                return;
-            }
-            throw new SecurityException("Android denied this app on display "+id);
-        }
-        Host.home(false);
-        Host.panelNote="Launch requested on display "+id+". If blank, tap Show test picture.";
-        startActivity(intent,ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
-    }catch(RuntimeException e){
-        if(restore)Host.home(true);
-        Host.panelNote="Launch blocked • "+e.getClass().getSimpleName()+" • "+e.getMessage();
-        new AlertDialog.Builder(this).setTitle("Could not open app on tablet").setMessage(Host.panelNote).setPositiveButton("OK",null).show();
-    }
- }
- void chooseApp(){
-    dexStopped=true;
-    android.content.pm.PackageManager pm=getPackageManager();
-    Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-    java.util.List<android.content.pm.ResolveInfo> apps=pm.queryIntentActivities(launcher,0);
-    apps.removeIf(a->!a.activityInfo.exported||a.activityInfo.packageName.equals(getPackageName()));
-    apps.sort(new android.content.pm.ResolveInfo.DisplayNameComparator(pm));
-    String[] names=new String[apps.size()];
-    for(int i=0;i<apps.size();i++)names[i]=apps.get(i).loadLabel(pm).toString();
-    new AlertDialog.Builder(this).setTitle("Open on tablet").setItems(names,(dialog,which)->{
-        android.content.pm.ActivityInfo info=apps.get(which).activityInfo;
-        launchOnPanel(new Intent(launcher).setClassName(info.packageName,info.name));
-    }).setNegativeButton("Cancel",null).show();
- }
- Button guard,dim;
- private CheckBox saver;
- // One automatic start each time Shizuku becomes available; one automatic blackout per connection.
- private long manualDexUntil;
- private boolean dexTried,dexStopped,blackedOnce;
+ Button dim;
+ private boolean dexTried,blackedOnce;
  private String lockStatus="";
  void checkLockSupport(int launchId,boolean tabletAwake){
     lockStatus="";
@@ -74,11 +23,12 @@ public class Main extends Activity {
     // Display.FLAG_ALWAYS_UNLOCKED is bit 9, distinct from the creation flag.
     boolean supported=display!=null && (display.getFlags() & (1<<9))!=0;
     lockStatus=!supported?"\nSeparate lock unavailable • use blackout":
-        tabletAwake?"\nTablet wake lock acquired • test with side button":"\nIndependent lock allowed • tablet wake lock unavailable";
-    Toast.makeText(this,lockStatus.trim(),Toast.LENGTH_LONG).show();
+        tabletAwake?"\nTablet active while locked":"\nIndependent lock allowed • tablet wake lock unavailable";
+    if(!supported||!tabletAwake)Toast.makeText(this,lockStatus.trim(),Toast.LENGTH_LONG).show();
  }
  void desktopStarted(){
-    if(blackedOnce||!resumed)return;
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    if(blackedOnce||!resumed||!prefs.getBoolean("dimOnDex",prefs.getBoolean("autoDex",true)))return;
     blackedOnce=true;
     blackout(true);
  }
@@ -94,22 +44,19 @@ public class Main extends Activity {
         if(!busy&&!Host.active&&attempt==null)autoConnected=false;
         return;
     }
+    if(options.getVisibility()==View.VISIBLE)return;
     if(autoConnected||!resumed||busy||watching||Host.active||attempt!=null||preparingLauncher)return;
     autoConnected=true;
     begin();
  }
  private void autoDex(boolean live){
-    if(!live){manualDexUntil=0;dexTried=dexStopped=blackedOnce=false;lockStatus="";return;}
-    if(manualDexUntil!=0 && SystemClock.elapsedRealtime()>=manualDexUntil){
-        manualDexUntil=0;
-        Toast.makeText(this,"Check Shizuku, Wireless debugging and your key",Toast.LENGTH_LONG).show();
-    }
-    if(dexStopped||!resumed||manualDexUntil==0&&!getPreferences(MODE_PRIVATE).getBoolean("autoDex",true))return;
+    if(!live){dexTried=blackedOnce=false;lockStatus="";return;}
+    if(!resumed)return;
     boolean shizuku=rikka.shizuku.Shizuku.pingBinder();
     if(!shizuku){
         dexTried=false;
         long now=SystemClock.elapsedRealtime();
-        if(!startingShizuku && !startFailed && now>=nextShizukuStart && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
+        if(!startingShizuku && !startFailed && now>=nextShizukuStart && autoStartup()){
             nextShizukuStart=now+30000;
             requestShizuku();
         }
@@ -118,7 +65,6 @@ public class Main extends Activity {
     managerStart.ready();
     startFailed=false;
     if(dexTried||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
-    manualDexUntil=0;
     dexTried=true;
     assisted.desktop(Host.panel);
  }
@@ -148,32 +94,6 @@ public class Main extends Activity {
     getWindow().setAttributes(params);
  }
  DecodeStats stats=new DecodeStats();
- void guardOptions(){
-    boolean granted=android.provider.Settings.canDrawOverlays(this);
-    AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle("Game Guard")
-        .setMessage("Your phone stays unlocked. Game Guard uses Appear on top to block accidental touches and request minimum screen brightness during mirroring. It does not change your system brightness setting.\n\nOpen your game and tap the Game Guard Quick Settings tile. To exit, hold the phone screen for two seconds, turn off the tile, or stop sharing.\n\nThe power button still locks the phone and stops mirroring.")
-        .setNegativeButton("Close",null);
-    if(!granted)dialog.setPositiveButton("Allow overlay",(d,w)->{
-        try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            android.net.Uri.parse("package:"+getPackageName())));}
-        catch(RuntimeException e){Toast.makeText(this,"Find Appear on top in Android Settings.",Toast.LENGTH_LONG).show();}
-    });
-    else {
-        if(Build.VERSION.SDK_INT>=33)dialog.setNeutralButton("Add tile",(d,w)->addTile());
-        if(Host.connected)dialog.setPositiveButton("Start in 15 seconds",(d,w)->GameGuard.delay());
-    }
-    dialog.show();
- }
- @android.annotation.TargetApi(33)
- void addTile(){
-    try{
-        getSystemService(android.app.StatusBarManager.class).requestAddTileService(
-            new ComponentName(this,GuardTile.class),"Game Guard",
-            android.graphics.drawable.Icon.createWithResource(this,R.drawable.guard),
-            getMainExecutor(),result->Toast.makeText(this,result==android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED?
-                "Game Guard added":"Check your Quick Settings tiles. You can also use the 15-second timer.",Toast.LENGTH_LONG).show());
-    }catch(RuntimeException e){Toast.makeText(this,"Add Game Guard from Quick Settings or use the timer.",Toast.LENGTH_LONG).show();}
- }
  boolean sendAudio;
  private PhoneControls phoneControls;
  private int audioPanel;
@@ -255,7 +175,6 @@ public class Main extends Activity {
 
  void rememberGame(ComponentName target){
     getPreferences(MODE_PRIVATE).edit().putString("lastGame",target.flattenToString()).apply();
-    if(phoneControls!=null)phoneControls.loadGame();
  }
 
  private Spinner preference(LinearLayout box,String key,String[] values,int initial){
@@ -340,252 +259,174 @@ public class Main extends Activity {
     t.setPadding(0,dp(6),0,dp(6));parent.addView(t);
     return t;
  }
+ private LinearLayout landing;
+ private ScrollView scroll;
+ private TextView title;
+ private Button serviceButton;
+ private android.graphics.drawable.GradientDrawable shapeOf(int color,int radius){
+    android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
+    d.setColor(color);d.setCornerRadius(dp(radius));return d;
+ }
+ Button action(LinearLayout parent,String text,View.OnClickListener click){
+    Button b=new Button(this);
+    b.setAllCaps(false);b.setTextSize(16);b.setTextColor(0xffddf4ef);
+    b.setText(text);b.setGravity(Gravity.CENTER);b.setOnClickListener(click);
+    b.setPadding(dp(12),dp(9),dp(12),dp(9));
+    b.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x337cf6dd),shapeOf(0xff1b2c37,15),null));
+    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+    params.topMargin=dp(10);parent.addView(b,params);
+    return b;
+ }
+ private TextView section(LinearLayout parent,String text){
+    TextView t=label(parent,text,12,0xff75e4ca);
+    t.setLetterSpacing(.13f);t.setPadding(0,dp(24),0,dp(6));return t;
+ }
+ private CheckBox toggle(String text,String key,boolean initial){
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    CheckBox b=new CheckBox(this);b.setText(text);b.setTextSize(16);b.setMinHeight(dp(48));
+    b.setButtonTintList(android.content.res.ColorStateList.valueOf(0xff75e4ca));
+    b.setChecked(prefs.getBoolean(key,initial));
+    b.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(key,on).apply());
+    options.addView(b);return b;
+ }
+ private void page(boolean editing){
+    options.setVisibility(editing?View.VISIBLE:View.GONE);
+    landing.setVisibility(editing?View.GONE:View.VISIBLE);
+    scroll.scrollTo(0,0);
+ }
  void menu(){
-    tablet=getPreferences(MODE_PRIVATE).getBoolean("tablet",Startup.tablet(Build.MODEL,getResources().getConfiguration().smallestScreenWidthDp));
-    ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(0xff0d161f);
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    tablet=prefs.getBoolean("tablet",Startup.tablet(Build.MODEL,getResources().getConfiguration().smallestScreenWidthDp));
+    scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(0xff0b141c);
     LinearLayout outer=new LinearLayout(this);outer.setGravity(Gravity.CENTER);scroll.addView(outer);
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
-    box.setPadding(dp(22),dp(18),dp(22),dp(18));
-    outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.18",13,0xff67dfc5);
-    label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
-    status=label(box,Host.state,16,0xffbed1df);
-    primary=new Button(this);
-    primary.setAllCaps(false);primary.setTextSize(20);primary.setMinHeight(dp(62));
-    primary.setTextColor(0xff07201d);
-    primary.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff74e2c8));
-    box.addView(primary,new LinearLayout.LayoutParams(-1,-2));
-    primary.setOnClickListener(v->{
-        if(Host.active){stopShizukuWait();assisted.reset();stopService(new Intent(this,Host.class));return;}
-        if(preparingLauncher){cancelAttempt("Connection cancelled.");return;}
-        if(attempt!=null){cancelAttempt("Cancelled. Tap Connect to retry.");return;}
-        if(!busy)begin();
-    });
-    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
-    panelInfo=label(box,"",15,0xff74e2c8);
-    second=new CheckBox(this);
-    second.setText("Extend screen");
-    second.setChecked(!tablet&&prefs.getBoolean("extend11",true));
-    second.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean("extend11",on).apply();if(on)startOnOpen();});
-    box.addView(second);
-    phoneControls=tablet?null:new PhoneControls(this,box);
-    dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
-        dexStopped=false;
-        if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
-        else if(requestShizuku()){
-            dexTried=false;
-            manualDexUntil=SystemClock.elapsedRealtime()+Startup.ManagerStart.WAIT_MS+1000;
-            nextShizukuStart=manualDexUntil+10000;
-            Toast.makeText(this,"Starting Shizuku…",Toast.LENGTH_SHORT).show();
-        }
-        else if(phoneControls!=null)phoneControls.openShizuku();
-    });box.addView(dex);
-    launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
-    focusGame=new Button(this);
-    focusGame.setText("Focus game • Xbox controller");
-    focusGame.setOnClickListener(v->assisted.pad.focusGame());
-    box.addView(focusGame);
-    controller=new Button(this);
-    controller.setOnClickListener(v->assisted.pad.toggle());
-    box.addView(controller);
-    testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
-    home=new Button(this);home.setOnClickListener(v->{
-        if(assisted.usingGameDisplay()) {
-            new AlertDialog.Builder(this).setTitle("Close tablet display?")
-                    .setOnKeyListener((dialog,key,event)->blockPad(event))
-                    .setMessage("Save game progress first. This returns to the test picture.")
-                    .setPositiveButton("Close display",(d,w)->{dexStopped=true;assisted.cancel();})
-                    .setNegativeButton("Cancel",null).show();
-        } else Host.home(!Host.panelVisible);
-    });box.addView(home);
-    probe=new Button(this);probe.setText("Test app launch");
-    probe.setOnClickListener(v->launchOnPanel(new Intent(this,Welcome.class)));box.addView(probe);
-    if(!tablet){
-        audio=new CheckBox(this);
-        audio.setText("Send game and media audio");
-        audio.setChecked(prefs.getBoolean("audio",true));
-        audio.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("audio",on).apply());
-        box.addView(audio);
-        quality=preference(box,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
-        CheckBox saver=new CheckBox(this);
-        saver.setText("Battery saver • 30 fps, lower bitrate");
-        saver.setChecked(prefs.getBoolean("saver",false));
-        saver.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("saver",on).apply());
-        box.addView(saver);
-        this.saver=saver;
-        dim=new Button(this);dim.setAllCaps(false);dim.setText("Black out phone screen • saves battery");
-        dim.setOnClickListener(v->blackout(true));
-        box.addView(dim);
-        guard=new Button(this);
-        guard.setAllCaps(false);
-        guard.setOnClickListener(v->{
-            if(GameGuard.pending()||GameGuard.enabled())GameGuard.toggle();
-            else guardOptions();
-        });
-        box.addView(guard);
-    }else{
-        CheckBox sharp=new CheckBox(this);
-        sharp.setText("GPU upscale + sharpen");
-        sharp.setChecked(prefs.getBoolean("sharp",false));
-        sharp.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("sharp",on).apply());
-        box.addView(sharp);
-    }
-    settings=new Button(this,null,android.R.attr.borderlessButtonStyle);
-    settings.setText("Settings");settings.setAllCaps(false);box.addView(settings);
+    box.setPadding(dp(24),dp(28),dp(24),dp(28));
+    outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(460),getResources().getDisplayMetrics().widthPixels),-2));
+    landing=new LinearLayout(this);landing.setOrientation(LinearLayout.VERTICAL);box.addView(landing);
     options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);box.addView(options);
     options.setVisibility(View.GONE);
-    settings.setOnClickListener(v->{
-        if(!busy&&!Host.active)options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+    landing.addView(new DeviceMark(this),new LinearLayout.LayoutParams(dp(116),dp(78)));
+    section(landing,tablet?"TABLINK   /   TABLET":"TABLINK   /   PHONE");
+    title=label(landing,tablet?"Tablet display":"DeX over USB",32,0xffffffff);
+    title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+    status=label(landing,"",16,0xffb6cad5);
+    status.setPadding(0,0,0,dp(14));
+    primary=action(landing,"Connect",v->{
+        if(Host.active){stopShizukuWait();assisted.reset();stopService(new Intent(this,Host.class));return;}
+        if(preparingLauncher||attempt!=null){cancelAttempt("Connection cancelled.");return;}
+        if(!busy)begin();
     });
+    primary.setTextSize(18);primary.setMinHeight(dp(58));primary.setTextColor(0xff07201d);
+    primary.setBackground(new android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(0x33ffffff),shapeOf(0xff74e2c8,17),null));
+    phoneControls=null;startupInfo=null;
     if(!tablet){
-        CheckBox opening=new CheckBox(this);
-        opening.setText("Start Shizuku when TabLink opens");
-        opening.setChecked(prefs.getBoolean("startOnOpen",prefs.getBoolean("prepareShizuku",true)));
-        opening.setOnCheckedChangeListener((v,on)->{
-            prefs.edit().putBoolean("startOnOpen",on).apply();
+        serviceButton=action(landing,"Shizuku",v->phoneControls.startup());
+        dex=action(landing,"Start DeX",v->{
+            if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
+            else phoneControls.startup();
+        });
+        dim=action(landing,"Black out phone screen",v->blackout(true));
+        phoneControls=new PhoneControls(this,landing);
+    }
+    settings=action(landing,"Settings",v->page(true));
+    settings.setBackgroundColor(0);settings.setTextColor(0xffa6c1ce);
+    action(options,"‹  Back to TabLink",v->page(false));
+    if(!tablet){
+        section(options,"DEX");
+        audio=toggle("Stream game and media audio","audio",true);
+        toggle("Black out phone when DeX starts","dimOnDex",prefs.getBoolean("autoDex",true));
+        toggle("Keep tablet active when phone locks","separateLock",false);
+        label(options,"Anyone with the tablet can use it while the phone is locked. Audio may stop.",13,0xffa6c1ce);
+        section(options,"STARTUP");
+        CheckBox opening=toggle("Start Shizuku when TabLink opens","startOnOpen",prefs.getBoolean("prepareShizuku",true));
+        opening.setOnCheckedChangeListener((b,on)->{
+            prefs.edit().putBoolean("startOnOpen",on).putBoolean("prepareShizuku",on).apply();
             if(on)startOnOpen();
         });
-        options.addView(opening);
-        CheckBox auto=new CheckBox(this);
-        auto.setText("Prepare Shizuku on Connect • Extend");
-        auto.setChecked(prefs.getBoolean("prepareShizuku",true));
-        auto.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("prepareShizuku",on).apply());
-        options.addView(auto);
-        Button key=new Button(this);key.setAllCaps(false);key.setText("Shizuku auto-start key");
-        key.setOnClickListener(v->ShizukuStart.edit(this));
-        options.addView(key);
         startupInfo=label(options,"",14,0xffbed1df);
-        Button manager=new Button(this);
-        manager.setAllCaps(false);
-        manager.setText("Open Shizuku for boot settings");
-        manager.setOnClickListener(v->phoneControls.openShizuku());
-        options.addView(manager);
+        action(options,"Shizuku setup",v->phoneControls.setup());
         refreshStartupStatus();
-        CheckBox startDex=new CheckBox(this);
-        startDex.setText("Start DeX automatically and black out this screen");
-        startDex.setChecked(prefs.getBoolean("autoDex",true));
-        startDex.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("autoDex",on).apply());
-        options.addView(startDex);
-        CheckBox separateLock=new CheckBox(this);
-        separateLock.setText("Keep tablet active when phone locks");
-        separateLock.setChecked(prefs.getBoolean("separateLock",false));
-        separateLock.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("separateLock",on).apply());
-        options.addView(separateLock);
-        label(options,"DeX and Game display stay accessible on the tablet while the phone is locked. Android may stop shared audio. Applies on the next launch.",14,0xffbed1df);
-        label(options,"Extended display size",15,0xffbed1df);
+        section(options,"PICTURE");
+        quality=preference(options,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
-        label(options,"Auto selects 1920 × 1200 on compatible tablets with Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
+        toggle("Battery saver · 30 fps, lower bitrate","saver",false);
     }else{
-        label(options,"Shadow detail • reduce grain in dark areas",15,0xffbed1df);
+        section(options,"PICTURE");
+        label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
-        label(options,"Off with sharpening disabled uses direct display for the lowest latency. Compatibility mode skips shadow cleanup.",13,0xffbed1df);
-        CheckBox compatible=new CheckBox(this);
-        compatible.setText("Compatibility mode • standard decoder, 1080p with Auto");
-        compatible.setChecked(prefs.getBoolean("safeDecoder",false));
-        compatible.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("safeDecoder",on).apply());
-        options.addView(compatible);
-        CheckBox speaker=new CheckBox(this);
-        speaker.setText("Prefer tablet speakers over headphones");
-        speaker.setChecked(prefs.getBoolean("speaker",false));
-        speaker.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("speaker",on).apply());
-        options.addView(speaker);
-        label(options,"Touches control DeX or the game display. Tap ⋮ to adjust shadows, size and stream details. Press Back to disconnect.",15,0xffbed1df);
+        toggle("Sharpen picture","sharp",false);
+        toggle("Compatibility mode · skip GPU filters","safeDecoder",false);
+        section(options,"AUDIO");
+        toggle("Prefer tablet speakers","speaker",false);
     }
-    Button swap=new Button(this);swap.setAllCaps(false);swap.setText(tablet?"Use as phone":"Use as tablet");
-    swap.setOnClickListener(v->{
+    section(options,"TABLINK   /   1.19");
+    action(options,"Check for updates",v->Updater.check(this,true));
+    action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
-        prefs.edit().putBoolean("tablet",!tablet).apply();menu();
+        prefs.edit().putBoolean("tablet",!tablet).apply();menu();startOnOpen();
     });
-    options.addView(swap);
-    Button update=new Button(this);update.setAllCaps(false);update.setText("Check for updates");
-    update.setOnClickListener(v->Updater.check(this,true));
-    options.addView(update);
     setContentView(scroll);updateAction();
  }
+ private void wording(TextView view,String value){
+    if(!value.contentEquals(view.getText()))view.setText(value);
+ }
  void updateAction(){
-    if(!tablet){
-        audio.setEnabled(!Host.active&&!busy);
-        audio.setVisibility(Host.active?View.GONE:View.VISIBLE);
-        quality.setVisibility(Host.active?View.GONE:View.VISIBLE);
-        quality.setEnabled(!busy);
-        guard.setVisibility(second.isChecked()||Host.panel>=0?View.GONE:View.VISIBLE);
-        guard.setEnabled(!busy);
-        String label=GameGuard.pending()?"Cancel Game Guard timer":GameGuard.enabled()?"Exit Game Guard":"Game Guard";
-        if(!label.contentEquals(guard.getText()))guard.setText(label);
-    }
-    settings.setVisibility(Host.active||busy?View.GONE:View.VISIBLE);
-    testSound.setVisibility(!tablet&&Host.connected?View.VISIBLE:View.GONE);
-    int panel=Host.panel;
-    boolean gaming=assisted.usingGameDisplay();
-    launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
-    boolean live=!tablet&&Host.active&&panel>0;
+    boolean live=!tablet&&Host.active&&Host.panel>0;
+    boolean desktop=live&&assisted.desktopActive();
+    boolean active=desktop&&!assisted.busy();
     if(!live)blackout(false);
     if(!tablet)autoDex(live);
     if(Host.active)autoConnected=true;
+    settings.setVisibility(Host.active||busy?View.GONE:View.VISIBLE);
     if(!tablet){
-        dim.setVisibility(live?View.VISIBLE:View.GONE);
-        saver.setVisibility(Host.active?View.GONE:View.VISIBLE);
-        saver.setEnabled(!busy);
+        dim.setVisibility(active?View.VISIBLE:View.GONE);
+        phoneControls.refresh(live,desktop,serviceButton,dex);
     }
-    dex.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
-    if(phoneControls!=null)phoneControls.refresh(live,gaming);
-    if(assisted.pad.stale(panel))assisted.cancel();
-    if(Host.panelVisible)assisted.pad.stop();
-    controller.setVisibility(live&&assisted.pad.available()&&!Host.panelVisible?View.VISIBLE:View.GONE);
-    focusGame.setVisibility(controller.getVisibility());
-    String padLabel=assisted.pad.enabled()?"Stop controller relay":"Try controller relay";
-    if(!padLabel.contentEquals(controller.getText()))controller.setText(padLabel);
-    second.setVisibility(tablet||Host.active?View.GONE:View.VISIBLE);
-    second.setEnabled(!busy);
-    home.setVisibility(live?View.VISIBLE:View.GONE);
-    probe.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
-    String toggle=gaming?"Close tablet display":Host.panelVisible?"Hide test picture":"Show test picture";
-    if(!toggle.contentEquals(home.getText()))home.setText(toggle);
-    panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
-    if(live){
-        String focus=assisted.pad.available()&&!gaming?(hasWindowFocus()?"\nPhone has focus":"\nPhone released focus"):"";
-        String line=Host.panelNote+focus+(gaming?lockStatus:"")+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
-        if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
-    }
-    String text=Host.active?"Stop sharing":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":"Connect";
-    if(!text.contentEquals(primary.getText()))primary.setText(text);
+    wording(title,tablet?"Tablet display":active?"DeX connected":desktop?"Starting DeX":"DeX over USB");
+    String line=Host.state;
+    if(active)line=Host.videoSize+"  ·  "+Host.videoRate+" Mbps"+(lockStatus.contains("unavailable")?lockStatus:"");
+    else if(live&&startingShizuku)line="USB connected. Waiting for Shizuku…";
+    else if(live&&!desktop)line=Host.panelNote.startsWith("Shizuku •")?Host.panelNote:"USB connected. Finish DeX setup below.";
+    else if(!busy&&!Host.active&&(line.startsWith("Plug in")||line.equals("Stopped")||line.startsWith("Disconnected.")))
+        line=tablet?"Connect your phone with a USB-C cable.":"Connect your tablet with a USB-C cable.";
+    wording(status,line);
+    wording(primary,Host.active?"Disconnect":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":tablet?"Connect":"Connect DeX");
  }
  void cancelAttempt(String message){
-    preparingLauncher=waitingForManager=false;
-    ui.removeCallbacks(checkManager);stopShizukuWait();
+    preparingLauncher=false;
+    stopShizukuWait();
     assisted.reset();
     attempt=null;busy=false;Host.state=message;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);updateAction();
  }
  void begin(){
     startFailed=false;
-    options.setVisibility(View.GONE);
+    page(false);
     if(!tablet){
         selectedQuality=quality.getSelectedItemPosition();
         selectedShape=shape.getSelectedItemPosition();
-        independent=second.isChecked();
+        independent=true;
         sendAudio=audio.isChecked();
     }
     busy=true;
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    if(!tablet && independent && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
-        preparingLauncher=true;
-        Host.state="Preparing Shizuku for Game display…";
-        updateAction();
+    if(!tablet && independent){
         if(rikka.shizuku.Shizuku.pingBinder()){
+            preparingLauncher=true;
+            Host.state="Preparing DeX…";
+            updateAction();
             assisted.prepare();
-        }else if(requestShizuku()){
-            // Accessory negotiation and manager startup are independent.
-            launcherPrepared("");
-        }else if(getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api")!=null){
-            waitingForManager=true;
-            Host.state="Start Shizuku, then return here to continue.";
-            Toast.makeText(this,Host.state,Toast.LENGTH_LONG).show();
-            if(!phoneControls.openShizuku())launcherPrepared("Continuing with standard USB.");
-        }else launcherPrepared("Shizuku is unavailable. Continuing with standard USB.");
-        return;
+            return;
+        }
+        if(autoStartup())requestShizuku();
     }
     connectUsb();
+ }
+ private boolean autoStartup(){
+    SharedPreferences p=getPreferences(MODE_PRIVATE);
+    return p.getBoolean("startOnOpen",p.getBoolean("prepareShizuku",true));
  }
  private TextView startupInfo;
  private static final Startup.ManagerStart managerStart=new Startup.ManagerStart();
@@ -598,23 +439,36 @@ public class Main extends Activity {
     refreshStartupStatus();
  }
  void refreshStartupStatus(){
-    if(!tablet&&startupInfo!=null)startupInfo.setText(ShizukuStart.startupStatus(this));
+    if(!tablet&&startupInfo!=null)startupInfo.setText(ShizukuStart.summary(this));
  }
  private void startOnOpen(){
-    if(tablet||!resumed||waitingForManager||busy||Host.active||startingShizuku)return;
+    if(tablet||!resumed||busy||startingShizuku)return;
     SharedPreferences prefs=getPreferences(MODE_PRIVATE);
     boolean enabled=prefs.getBoolean("startOnOpen",prefs.getBoolean("prepareShizuku",true));
-    if(!Startup.ManagerStart.onOpen(tablet,second.isChecked(),enabled,ShizukuStart.configured(this)))return;
+    if(!Startup.ManagerStart.onOpen(tablet,true,enabled,ShizukuStart.configured(this)))return;
     if(!rikka.shizuku.Shizuku.pingBinder())requestShizuku();
-    else managerStart.ready();
+    else {managerStart.ready();startFailed=false;nextShizukuStart=0;}
  }
  boolean startingShizuku, startFailed;
+ private boolean retryWhenOnline;
+ private long checkNetwork;
+ private void resumeStartup(){
+    if(tablet || !resumed || !retryWhenOnline || !autoStartup() || startingShizuku)return;
+    long now=SystemClock.elapsedRealtime();
+    if(now<checkNetwork)return;
+    checkNetwork=now+3000;
+    if(!ShizukuStart.unmetered(this))return;
+    retryWhenOnline=false;
+    if(!rikka.shizuku.Shizuku.pingBinder())requestShizuku();
+ }
  void stopShizukuWait(){
     ui.removeCallbacks(pollShizuku);
     startingShizuku=false;
+    retryWhenOnline=false;
  }
  boolean requestShizuku(){
     if(startingShizuku)return true;
+    if(!ShizukuStart.canRequest(this))return false;
     long now=SystemClock.elapsedRealtime();
     if(!managerStart.pending(now)){
         if(!ShizukuStart.send(this))return false;
@@ -632,14 +486,14 @@ public class Main extends Activity {
         if(rikka.shizuku.Shizuku.pingBinder()){
             managerStart.ready();
             stopShizukuWait();
-            if(!Host.active&&!busy)Toast.makeText(Main.this,"Shizuku running",Toast.LENGTH_SHORT).show();
+            refreshStartupStatus();
             return;
         }
         if(!managerStart.pending(SystemClock.elapsedRealtime())){
             stopShizukuWait();
             startFailed=true;
-            manualDexUntil=0;
-            Toast.makeText(Main.this,ShizukuStart.help(Main.this),Toast.LENGTH_LONG).show();
+            retryWhenOnline=!ShizukuStart.unmetered(Main.this);
+            refreshStartupStatus();
             return;
         }
         ui.postDelayed(this,500);
@@ -648,7 +502,7 @@ public class Main extends Activity {
 
  void launcherPrepared(String error){
     if(!preparingLauncher || isFinishing() || isDestroyed())return;
-    preparingLauncher=waitingForManager=false;
+    preparingLauncher=false;
     if(!error.isEmpty())Toast.makeText(this,error,Toast.LENGTH_LONG).show();
     connectUsb();
  }
@@ -735,8 +589,7 @@ public class Main extends Activity {
  final Handler ui=new Handler(Looper.getMainLooper());
  final Runnable refresh=new Runnable(){
     public void run(){
-        if(!watching){autoConnect();updateAction();}
-        if(!watching && !Host.state.contentEquals(status.getText()))status.setText(Host.state);
+        if(!watching){resumeStartup();autoConnect();updateAction();}
         Direct current=socket;
         if(watching && current!=null && current.stalled()){
             leave();Host.state="USB stalled. Reconnect and tap Connect on both devices.";
@@ -749,10 +602,9 @@ public class Main extends Activity {
     refreshStartupStatus();
     startOnOpen();
     refresh.run();
-    if(waitingForManager)ui.postDelayed(checkManager,rikka.shizuku.Shizuku.pingBinder()?0:1500);
  }
  protected void onPause(){
-    resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);ui.removeCallbacks(checkManager);super.onPause();
+    resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);super.onPause();
  }
  boolean blockPad(KeyEvent event){
     return !tablet && assisted!=null && assisted.desktopActive() && PadEvents.fromController(event);
@@ -1066,7 +918,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.18").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.19").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
@@ -1077,5 +929,5 @@ public class Main extends Activity {
         VideoDecoder.close(s);
         if(filter!=null)filter.close();}
  }
- @Override public void onBackPressed(){if(black!=null)blackout(false);else if(watching)leave();else if(attempt!=null||preparingLauncher)cancelAttempt("Cancelled.");else super.onBackPressed();}
+ @Override public void onBackPressed(){if(black!=null)blackout(false);else if(watching)leave();else if(options.getVisibility()==View.VISIBLE)page(false);else if(attempt!=null||preparingLauncher)cancelAttempt("Cancelled.");else super.onBackPressed();}
 }

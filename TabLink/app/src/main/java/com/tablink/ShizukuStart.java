@@ -29,8 +29,30 @@ final class ShizukuStart {
                 == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
+    static boolean unmetered(Context c){
+        android.net.ConnectivityManager cm=c.getSystemService(android.net.ConnectivityManager.class);
+        try{
+            android.net.NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return caps!=null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
+        }catch(RuntimeException unavailable){return true;}
+    }
+    static boolean canRequest(Context c){return configured(c)&&supported(c)&&backgroundAllowed(c);}
+    static String action(Context c){
+        if(!supported(c))return "Shizuku · manual start only";
+        if(!configured(c))return "Set up Shizuku key";
+        if(!backgroundAllowed(c))return "Shizuku needs permission";
+        if(!unmetered(c))return "Check Wi-Fi for Shizuku";
+        return "Start Shizuku";
+    }
+    static String summary(Context c){
+        return rikka.shizuku.Shizuku.pingBinder()?"Shizuku is running":canRequest(c)&&unmetered(c)?
+            "Automatic start configured":action(c);
+    }
     static String startupStatus(Context c){
-        if(!supported(c))return "This manager does not expose automatic start. Use Open Shizuku to start it manually.";
+        String version;
+        try{version=c.getPackageManager().getPackageInfo(SHIZUKU,0).versionName;}
+        catch(android.content.pm.PackageManager.NameNotFoundException missing){return "Shizuku is missing. Automatic start requires a manager that supports automation, such as thedjchi/Shizuku."; }
+        if(!supported(c))return "Shizuku "+version+" does not offer automatic start to TabLink. Open it to start manually, or review the compatible version. Changing managers can require pairing again.";
         String boot="Check in Shizuku";
         try{
             android.content.ComponentName receiver=new android.content.ComponentName(
@@ -38,17 +60,18 @@ final class ShizukuStart {
             int state=c.getPackageManager().getComponentEnabledSetting(receiver);
             boot=state==android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED?"On":"Off";
         }catch(RuntimeException unavailable){ /* Manager may not expose component state. */ }
-        return "Automation key • "+(configured(c)?"Saved":"Missing")+
-            "\nBackground start permission • "+(backgroundAllowed(c)?"Granted":"Missing")+
-            "\nStart on boot • "+boot+
-            "\n\nIn Shizuku Settings, enable Start on boot and Watchdog. For wireless startup, start once using Wireless debugging and connect to unmetered Wi-Fi. Check Shizuku notifications if it needs permission.";
+        return "Shizuku "+version+"\n"+(configured(c)?"Key saved":"Key missing or incomplete")+
+            "\nBackground permission · "+(backgroundAllowed(c)?"Granted":"Missing")+
+            "\nNetwork · "+(unmetered(c)?"Unmetered":"Metered or offline")+
+            "\nStart on boot · "+boot+"\n\n"+help(c);
     }
 
     static String help(Context c){
         if(!supported(c))return "Start Shizuku in its manager.";
-        if(!configured(c))return "Save the Shizuku automation key in TabLink Settings.";
-        if(!backgroundAllowed(c))return "Shizuku needs its background start permission. Check the Shizuku notification and settings.";
-        return "Check unmetered Wi-Fi, Wireless debugging, and the automation key. Start once in Shizuku using Wireless debugging.";
+        if(!configured(c))return "In Shizuku, open View intents. Copy the Extras value, then choose Edit key here.";
+        if(!backgroundAllowed(c))return "In Shizuku Settings, select Start on boot and follow the permission prompt there.";
+        if(!unmetered(c))return "For wireless startup, connect to unmetered Wi-Fi. TabLink will check again while open.";
+        return "Start once with Wireless debugging in Shizuku. If startup still fails, check Shizuku notifications and copy the current Extras key again.";
     }
 
     static boolean send(Context c){
@@ -78,12 +101,15 @@ final class ShizukuStart {
         dialog.setMessage("After pairing Wireless debugging, open Control Shizuku with automation apps → View intents in Shizuku. Paste the auth value here. Turn on Start Shizuku when TabLink opens for automatic startup.")
                 .setView(field).setNegativeButton("Cancel",null)
                 .setPositiveButton("Save and start",(d,w)->{
-                    String value=field.getText().toString().trim().replaceFirst("^auth[:=] *","").trim();
-                    if(value.isEmpty())return;
+                    String value=Startup.token(field.getText().toString());
+                    if(value.isEmpty()){
+                        android.widget.Toast.makeText(c,"Copy the 24-character Extras value, not the pairing code.",android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     prefs(c).edit().putString("key",value).apply();
                     c.automationChanged();
                     String result=rikka.shizuku.Shizuku.pingBinder()?"Shizuku running":
-                        c.requestShizuku()?"Checking Shizuku…":"Unable to request start";
+                        c.requestShizuku()?"Checking Shizuku…":help(c);
                     android.widget.Toast.makeText(c,result,android.widget.Toast.LENGTH_LONG).show();
                 }).show();
     }
@@ -91,5 +117,5 @@ final class ShizukuStart {
     private static android.content.SharedPreferences prefs(Context c){
         return c.getSharedPreferences("shizuku",Context.MODE_PRIVATE);
     }
-    private static String key(Context c){return prefs(c).getString("key","");}
+    private static String key(Context c){return Startup.token(prefs(c).getString("key",""));}
 }

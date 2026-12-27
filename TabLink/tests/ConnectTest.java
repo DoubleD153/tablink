@@ -21,6 +21,13 @@ class ConnectTest {
     }
  }
  public static void main(String[] args)throws Exception{
+    String example="TestingAutomationKey1234";
+    assert Startup.token(" auth: "+example+" ").equals(example);
+    assert Startup.token("AUTH = "+example).equals(example);
+    assert Startup.token("123456").isEmpty();
+    assert Startup.token("moe.shizuku.privileged.api.START").isEmpty();
+    assert Startup.token("").isEmpty();
+    System.out.println("Automation value normalization and invalid input checks passed");
     Startup.ManagerStart manager=new Startup.ManagerStart();
     assert !manager.pending(0);
     manager.sent(100);

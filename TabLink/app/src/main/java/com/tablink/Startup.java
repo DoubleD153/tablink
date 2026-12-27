@@ -19,6 +19,10 @@ final class Startup {
             return !tablet && extend && enabled && configured;
         }
     }
+    static String token(String raw) {
+        String v=raw.trim().replaceFirst("(?i)^auth\\s*[:=]\\s*","").trim();
+        return v.matches("[A-Za-z0-9]{24}")?v:"";
+    }
     enum Step { WAIT, PERMISSION, ALLOW, SWITCH, READY }
     static final int LIMIT=3;
     static final long SWITCH_MS=6000;
