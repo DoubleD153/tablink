@@ -67,23 +67,27 @@ final class VideoDecoder {
         if (!current.getAsBoolean()) throw new IOException("Connection closed");
         if (active != null) close(owner);
         StringBuilder errors = new StringBuilder(width + " × " + height + " AVC");
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < (conservative ? 3 : 4); attempt++) {
             if (attempt == 1) Thread.sleep(300);
             if (!current.getAsBoolean() || !surface.isValid()) throw new IOException("Display surface closed");
-            String name = attempt == 2 ? softwareDecoder(width,height) : null;
-            if (attempt == 2 && name == null) break;
+            boolean software = attempt == (conservative ? 2 : 3);
+            String name = software ? softwareDecoder(width,height) : null;
+            if (software && name == null) break;
             MediaCodec codec = null;
             String step = "create";
             try {
                 codec = name == null ? MediaCodec.createDecoderByType(AVC) : MediaCodec.createByCodecName(name);
                 name = codec.getName();
                 MediaFormat format = MediaFormat.createVideoFormat(AVC,width,height);
-                if (attempt == 0 && !conservative) {
+                if (attempt < 2 && !conservative) {
                     step = "options";
                     format.setInteger(MediaFormat.KEY_PRIORITY,0);
-                    format.setInteger(MediaFormat.KEY_OPERATING_RATE,Short.MAX_VALUE);
-                    // Qualcomm decoders ignore unknown keys elsewhere.
-                    format.setInteger("vendor.qti-ext-dec-low-latency.enable",1);
+                    if (attempt == 0) {
+                        format.setInteger(MediaFormat.KEY_OPERATING_RATE,60);
+                        String hint = "vendor.qti-ext-dec-low-latency.enable";
+                        if (Build.VERSION.SDK_INT >= 31 && codec.getSupportedVendorParameters().contains(hint))
+                            format.setInteger(hint,1);
+                    }
                     if (Build.VERSION.SDK_INT >= 30 && codec.getCodecInfo().getCapabilitiesForType(AVC)
                             .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency))
                         format.setInteger(MediaFormat.KEY_LOW_LATENCY,1);

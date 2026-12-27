@@ -30,8 +30,8 @@ final class PadRelay {
     boolean enabled() { return active != null; }
     String status() {
         if (active == null) return "";
-        String waiting = received > active.count ? "\nWaiting for Android to confirm input…" : "";
-        return "\nPhone received: " + received + " • Android accepted: " + active.count + waiting;
+        String waiting = received > active.count + active.merged ? "\nWaiting for Android to confirm input…" : "";
+        return "\nPhone received: " + received + " • Android accepted: " + active.count + "\nStick samples merged: " + active.merged + waiting;
     }
 
     void focusGame() {
@@ -101,7 +101,7 @@ final class PadRelay {
         if (route == null || !route.current() || !PadEvents.accept(event)) return false;
         received++;
         KeyEvent copy = new KeyEvent(event);
-        route.worker.post(() -> route.key(copy));
+        route.queueKey(copy);
         return true;
     }
 
@@ -110,7 +110,7 @@ final class PadRelay {
         if (route == null || !route.current() || !PadEvents.accept(event)) return false;
         received++;
         MotionEvent copy = MotionEvent.obtainNoHistory(event);
-        route.worker.post(() -> route.move(copy));
+        route.queueMove(copy);
         return true;
     }
 
@@ -126,9 +126,54 @@ final class PadRelay {
         Forwarder(IPanelLauncher remote, int panel) {
             this.remote = remote;
             this.panel = panel;
-            HandlerThread thread = new HandlerThread("TabLinkPad");
+            HandlerThread thread = new HandlerThread("TabLinkPad", android.os.Process.THREAD_PRIORITY_DISPLAY);
             thread.start();
             worker = new Handler(thread.getLooper());
+        }
+
+        // Replace only a waiting stick sample. A queued key seals the previous batch.
+        private AxisBatch pending;
+        private volatile int merged;
+        private final int[] edges = {MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,
+                MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER,
+                MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS};
+
+        synchronized void queueKey(KeyEvent copy) {
+            pending = null;
+            worker.post(() -> key(copy));
+        }
+
+        private boolean compatible(MotionEvent a, MotionEvent b) {
+            if (a.getDeviceId() != b.getDeviceId() || a.getSource() != b.getSource()
+                    || a.getButtonState() != b.getButtonState() || a.getMetaState() != b.getMetaState()
+                    || a.getAction() != MotionEvent.ACTION_MOVE || b.getAction() != MotionEvent.ACTION_MOVE)
+                return false;
+            for (int axis : edges) if (a.getAxisValue(axis) != b.getAxisValue(axis)) return false;
+            return true;
+        }
+
+        synchronized void queueMove(MotionEvent copy) {
+            if (pending != null && compatible(pending.event, copy)) {
+                pending.event.recycle();
+                pending.event = copy;
+                merged++;
+            } else {
+                pending = new AxisBatch(copy);
+                worker.post(pending);
+            }
+        }
+
+        private final class AxisBatch implements Runnable {
+            MotionEvent event;
+            AxisBatch(MotionEvent event) { this.event = event; }
+            public void run() {
+                MotionEvent sample;
+                synchronized (Forwarder.this) {
+                    if (pending == this) pending = null;
+                    sample = event;
+                }
+                move(sample);
+            }
         }
 
         boolean current() {

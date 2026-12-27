@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(23);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(27);
     }
 
     void prepare() {
@@ -231,12 +231,13 @@ final class AssistedLaunch {
             }
             width = metrics.widthPixels;
             height = metrics.heightPixels;
+            boolean separateLock = activity.getPreferences(Main.MODE_PRIVATE).getBoolean("separateLock",false);
             new Thread(() -> {
                 try {
                     if (ownFocus) {
                         launchId = service.createGameDisplay(output, metrics.widthPixels,
                                 metrics.heightPixels,
-                                desktop ? metrics.widthPixels / 8 : metrics.densityDpi, desktop);
+                                desktop ? metrics.widthPixels / 8 : metrics.densityDpi, desktop, separateLock);
                         if (Host.panel != display) return;
                     }
                     String result = desktop ? "" : service.launch(
@@ -278,7 +279,10 @@ final class AssistedLaunch {
                 session = this;
                 pending = null;
                 Host.home(false);
-                if (ownFocus) Host.touchSink = new TouchInjector(service, launchId, width, height);
+                if (ownFocus) {
+                    Host.touchSink = new TouchInjector(service, launchId, width, height);
+                    activity.checkLockSupport(launchId);
+                }
                 if (desktop) {
                     Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet. Touch it to control.";
                     activity.desktopStarted();

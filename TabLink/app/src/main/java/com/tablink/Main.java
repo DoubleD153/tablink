@@ -63,7 +63,19 @@ public class Main extends Activity {
  Button guard,dim;
  private CheckBox saver;
  // One automatic start each time Shizuku becomes available; one automatic blackout per connection.
+ private long manualDexUntil;
  private boolean dexTried,dexStopped,blackedOnce;
+ private String lockStatus="";
+ void checkLockSupport(int launchId){
+    lockStatus="";
+    if(!getPreferences(MODE_PRIVATE).getBoolean("separateLock",false))return;
+    android.hardware.display.DisplayManager manager=getSystemService(android.hardware.display.DisplayManager.class);
+    Display display=manager.getDisplay(launchId);
+    // Display.FLAG_ALWAYS_UNLOCKED is bit 9, distinct from the creation flag.
+    boolean supported=display!=null && (display.getFlags() & (1<<9))!=0;
+    lockStatus=supported?"\nSeparate tablet lock flag accepted • test with side button":"\nSeparate lock unavailable • use blackout";
+    Toast.makeText(this,lockStatus.trim(),Toast.LENGTH_LONG).show();
+ }
  void desktopStarted(){
     if(blackedOnce||!resumed)return;
     blackedOnce=true;
@@ -86,16 +98,24 @@ public class Main extends Activity {
     begin();
  }
  private void autoDex(boolean live){
-    if(!live){dexTried=dexStopped=blackedOnce=false;return;}
+    if(!live){manualDexUntil=0;dexTried=dexStopped=blackedOnce=false;lockStatus="";return;}
+    if(manualDexUntil!=0 && SystemClock.elapsedRealtime()>=manualDexUntil){
+        manualDexUntil=0;
+        Toast.makeText(this,"Check Shizuku, Wireless debugging and your key",Toast.LENGTH_LONG).show();
+    }
+    if(dexStopped||!resumed||manualDexUntil==0&&!getPreferences(MODE_PRIVATE).getBoolean("autoDex",true))return;
     boolean shizuku=rikka.shizuku.Shizuku.pingBinder();
     if(!shizuku){
         dexTried=false;
         long now=SystemClock.elapsedRealtime();
-        if(now>=nextShizukuStart&&ShizukuStart.send(this))nextShizukuStart=now+30000;
+        if(now>=nextShizukuStart && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
+            nextShizukuStart=now+30000;
+            ShizukuStart.send(this);
+        }
         return;
     }
-    if(dexTried||dexStopped||!resumed||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
-    if(!getPreferences(MODE_PRIVATE).getBoolean("autoDex",true))return;
+    if(dexTried||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
+    manualDexUntil=0;
     dexTried=true;
     assisted.desktop(Host.panel);
  }
@@ -307,7 +327,12 @@ public class Main extends Activity {
     dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
         dexStopped=false;
         if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
-        else if(ShizukuStart.send(this))Toast.makeText(this,"Starting Shizuku…",Toast.LENGTH_SHORT).show();
+        else if(ShizukuStart.send(this)){
+            dexTried=false;
+            manualDexUntil=SystemClock.elapsedRealtime()+20000;
+            nextShizukuStart=manualDexUntil+10000;
+            Toast.makeText(this,"Starting Shizuku…",Toast.LENGTH_SHORT).show();
+        }
         else if(phoneControls!=null)phoneControls.openShizuku();
     });box.addView(dex);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
@@ -380,6 +405,12 @@ public class Main extends Activity {
         startDex.setChecked(prefs.getBoolean("autoDex",true));
         startDex.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("autoDex",on).apply());
         options.addView(startDex);
+        CheckBox separateLock=new CheckBox(this);
+        separateLock.setText("Keep tablet active when phone locks");
+        separateLock.setChecked(prefs.getBoolean("separateLock",false));
+        separateLock.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("separateLock",on).apply());
+        options.addView(separateLock);
+        label(options,"DeX and Game display stay accessible on the tablet while the phone is locked. Android may stop shared audio. Applies on the next launch.",14,0xffbed1df);
         label(options,"Extended display size",15,0xffbed1df);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
         label(options,"Auto selects 1920 × 1200 on compatible tablets with Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
@@ -449,7 +480,7 @@ public class Main extends Activity {
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
         String focus=assisted.pad.available()&&!gaming?(hasWindowFocus()?"\nPhone has focus":"\nPhone released focus"):"";
-        String line=Host.panelNote+focus+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
+        String line=Host.panelNote+focus+(gaming?lockStatus:"")+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
         if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
     }
     String text=Host.active?"Stop sharing":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":"Connect";
@@ -480,6 +511,7 @@ public class Main extends Activity {
             assisted.prepare();
         }else if(ShizukuStart.send(this)){
             Host.state="Starting Shizuku…";
+            nextShizukuStart=SystemClock.elapsedRealtime()+30000;
             awaitShizuku(20);
         }else if(getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api")!=null){
             waitingForManager=true;
@@ -491,8 +523,8 @@ public class Main extends Activity {
     }
     connectUsb();
  }
- private final Runnable pollShizuku=()->awaitShizuku(shizukuSeconds-1);
  private int shizukuSeconds;
+ private final Runnable pollShizuku=()->awaitShizuku(shizukuSeconds-1);
  private void awaitShizuku(int seconds){
     ui.removeCallbacks(pollShizuku);
     if(!preparingLauncher)return;
@@ -615,7 +647,7 @@ public class Main extends Activity {
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchGenericMotionEvent(event);
  }
- protected void onDestroy(){assisted.reset();attempt=null;disconnect();super.onDestroy();}
+ protected void onDestroy(){ui.removeCallbacks(pollShizuku);assisted.reset();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
     lastAudioPacket=0;

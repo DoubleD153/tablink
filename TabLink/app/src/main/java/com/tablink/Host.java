@@ -272,6 +272,7 @@ public class Host extends Service {
     }
  }
  void stream(int quality,int shape){
+    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
     SoundPipe sound=null;long streamId=0;
     try{
         link=new Direct();

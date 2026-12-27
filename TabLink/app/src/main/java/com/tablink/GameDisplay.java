@@ -16,7 +16,7 @@ final class GameDisplay {
     boolean active() { return token != null; }
     boolean is(int id) { return token != null && displayId == id; }
 
-    int open(Surface output, int width, int height, int density, boolean desktop) throws Exception {
+    int open(Surface output, int width, int height, int density, boolean desktop, boolean separateLock) throws Exception {
         if (token != null) throw new IllegalStateException("Game display already active");
         Class<?> api = Class.forName("android.hardware.display.IDisplayManager");
         Class<?> callback = Class.forName("android.hardware.display.IVirtualDisplayCallback");
@@ -35,9 +35,14 @@ final class GameDisplay {
         if (desktop) flags |= (1 << 6) | (1 << 9);
         Method create = api.getMethod("createVirtualDisplay", config, callback,
                 Class.forName("android.media.projection.IMediaProjection"), String.class);
-        // Own display group and always unlocked (flags 11 and 12) let DeX outlive the phone lock.
-        // Fall back to the plain display if this phone refuses them.
-        int[] choices = desktop ? new int[]{flags | (1 << 11) | (1 << 12), flags} : new int[]{flags};
+        int[] choices = {flags};
+        if (separateLock) {
+            try {
+                choices = new int[]{flags | flag("OWN_DISPLAY_GROUP") | flag("ALWAYS_UNLOCKED"), flags};
+            } catch (ReflectiveOperationException unavailable) {
+                // Older systems still support the original display.
+            }
+        }
         Object lifecycle = null;
         int id = 0;
         Exception refused = null;

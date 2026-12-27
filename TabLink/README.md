@@ -1,7 +1,11 @@
 # TabLink USB 1.15
 
 ## Lock and Shizuku start
-DeX is set up to keep running when the phone is locked; game audio capture may stop. With the thedjchi Shizuku fork, save its automation auth key under Settings to start Shizuku without leaving TabLink.
+Before connecting, enable **Keep tablet active when phone locks** in phone Settings. Start DeX or Game display, then press the phone's side button. The tablet can remain accessible to anyone nearby. Android or Samsung may decline this mode or suspend the display. Blackout is a visual fallback only. Mirroring and audio capture can stop on lock. The optional foreground controller relay stops on lock, so use native controller input.
+
+With [thedjchi/Shizuku](https://github.com/thedjchi/Shizuku), pair Wireless debugging once and copy the automation auth value from View intents. Use Settings → Shizuku auto-start key → Save and start. Leave Prepare Shizuku on Connect enabled. Stock Shizuku requires starting in the manager when stopped.
+
+The optional controller relay prioritizes recent stick positions when Android falls behind. Button, D-pad and trigger transitions retain their order. DeX uses native Android input. For fastest visual response, use 60 fps with Battery saver off.
 
 ## Automatic connection
 Plug in the cable and open TabLink on both devices. Each connects without tapping Connect. After Stop or Cancel, tap Connect or replug the cable.

@@ -33,6 +33,7 @@ final class PhoneControls {
         shizuku.setOnClickListener(v -> {
             if (!Shizuku.pingBinder() && ShizukuStart.send(activity))
                 Toast.makeText(activity, "Starting Shizuku…", Toast.LENGTH_SHORT).show();
+            else if (ShizukuStart.supported(activity)) ShizukuStart.edit(activity);
             else openShizuku();
         });
         repeat = button(box, "");
@@ -121,7 +122,8 @@ final class PhoneControls {
         if (needService && now >= nextCheck) {
             boolean ready = Shizuku.pingBinder();
             setText(shizuku, activity.assisted.ready() ? "Shizuku • launcher ready" :
-                    ready ? "Shizuku running" : "Open Shizuku • start service");
+                    ready ? "Shizuku running" : !ShizukuStart.supported(activity) ? "Open Shizuku • start service" :
+                    ShizukuStart.configured(activity) ? "Start Shizuku" : "Set up Shizuku start");
             shizuku.setEnabled(!ready);
             nextCheck = now + 1500;
         }
