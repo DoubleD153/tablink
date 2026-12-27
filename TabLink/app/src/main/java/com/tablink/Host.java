@@ -248,7 +248,7 @@ public class Host extends Service {
         new Handler(getMainLooper()).postDelayed(new Runnable(){
             public void run(){
                 if(!running)return;
-                if(SystemClock.elapsedRealtime()-link.last>48000){
+                if(link.stalled()){
                     status("Host error • USB stalled. Reconnect cable.");
                     stopSelf();
                 }else new Handler(getMainLooper()).postDelayed(this,1000);

@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(19);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(20);
     }
 
     void prepare() {
@@ -143,7 +143,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.7 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.8 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {

@@ -218,7 +218,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.7",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.8",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -397,20 +397,23 @@ public class Main extends Activity {
  }
  private void connectUsb(){
     Startup a=new Startup();attempt=a;updateAction();
-    long end=SystemClock.elapsedRealtime()+90000;
     Host.state="Checking USB…";
     new Thread(()->{
         try{
+            long remaining=90000;
+            long tick=SystemClock.elapsedRealtime();
             while(attempt==a){
-                if(SystemClock.elapsedRealtime()>=end)throw new IOException("Timed out. Unlock both devices, reconnect the cable and tap Connect on both.");
+                long now=SystemClock.elapsedRealtime();
+                if(resumed)remaining-=now-tick;
+                tick=now;
+                if(remaining<=0)throw new IOException("Timed out. "+a.status());
                 if(!resumed){Thread.sleep(200);continue;}
                 Startup.Step step=Direct.prepare(this,a);
                 if(attempt!=a)return;
                 if(step==Startup.Step.READY){
                     ui.post(()->ready(a));return;
                 }
-                String line=step==Startup.Step.WAIT?"Waiting for USB. Tap Connect on the other device.":
-                    step==Startup.Step.SWITCH?"Switching USB mode…":"Allow USB access to continue.";
+                String line=step==Startup.Step.WAIT?Direct.waitingStatus(this,a):a.status();
                 ui.post(()->{if(attempt==a)Host.state=line;});
                 Thread.sleep(step==Startup.Step.SWITCH?700:300);
             }
@@ -477,7 +480,7 @@ public class Main extends Activity {
         if(!watching)updateAction();
         if(!watching && !Host.state.contentEquals(status.getText()))status.setText(Host.state);
         Direct current=socket;
-        if(watching && current!=null && SystemClock.elapsedRealtime()-current.last>48000){
+        if(watching && current!=null && current.stalled()){
             leave();Host.state="USB stalled. Reconnect and tap Connect on both devices.";
         }
         ui.postDelayed(this,300);
@@ -584,6 +587,7 @@ public class Main extends Activity {
         try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
         s.open(this);
         stage="Waiting for phone • Check Connect and screen permission";
+        progress(s,"USB detected • waiting for phone\nCheck Connect and permission prompts on the phone.");
         s.ready(true);
         stage="Waiting for phone header";
         long id=Wire.AUDIO_PEER | (new java.security.SecureRandom().nextLong() & 0xffffffffffL) | 1L;
@@ -739,7 +743,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.7").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.8").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

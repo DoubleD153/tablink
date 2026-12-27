@@ -4,11 +4,11 @@ android {
     compileSdk 35
     buildFeatures { aidl true }
     defaultConfig {
-        applicationId 'com.tablink.direct.reconnect'
+        applicationId 'com.tablink.direct.usblink'
         minSdk 29
         targetSdk 34
-        versionCode 19
-        versionName '1.7'
+        versionCode 20
+        versionName '1.8'
     }
 }
 dependencies {

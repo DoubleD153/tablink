@@ -9,14 +9,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 final class Direct implements Closeable {
-    static final String MODEL="TabLink USB";
+    static final String MODEL="TabLink USB Link";
 
     static boolean aoa(UsbDevice d){
         return d.getVendorId()==0x18d1 && (d.getProductId()==0x2d00 || d.getProductId()==0x2d01);
     }
     static UsbAccessory accessory(UsbManager m){
         UsbAccessory[] all=m.getAccessoryList();
-        if(all!=null)for(UsbAccessory a:all)if(MODEL.equals(a.getModel()) && "TabLink".equals(a.getManufacturer()))return a;
+        if(all!=null)for(UsbAccessory a:all){
+            if("TabLink".equals(a.getManufacturer()) &&
+                    (MODEL.equals(a.getModel()) || "TabLink USB".equals(a.getModel())))return a;
+        }
         return null;
     }
     static UsbDevice device(UsbManager m)throws IOException{
@@ -29,33 +32,55 @@ final class Direct implements Closeable {
 
         return selected;
     }
+    static String waitingStatus(Context context,Startup attempt){
+        UsbManager manager=context.getSystemService(UsbManager.class);
+        UsbAccessory[] attached=manager.getAccessoryList();
+        if(attached!=null && attached.length>0 && accessory(manager)==null)
+            return "Another accessory is active. Reconnect the cable with TabLink 1.8 open on both screens.";
+        for(UsbDevice device:manager.getDeviceList().values()){
+            if(!aoa(device) && device.getVendorId()!=0x04e8)
+                return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or TabLink device.",
+                        device.getVendorId(),device.getProductId());
+        }
+        return attempt.status();
+    }
     static Startup.Step prepare(Context c,Startup attempt)throws IOException{
         UsbManager m=c.getSystemService(UsbManager.class);
         UsbAccessory a=accessory(m);
         UsbDevice d=a==null?device(m):null;
-        if(d==null&&a==null)return Startup.Step.WAIT;
+        long now=SystemClock.elapsedRealtime();
+        if(d==null&&a==null)return attempt.next(null,false,false,now);
         String id=a!=null?"accessory":d.getDeviceName()+"/"+d.getProductId();
-        Startup.Step step=attempt.next(id,a!=null||aoa(d),a!=null?m.hasPermission(a):m.hasPermission(d));
+        Startup.Step step=attempt.next(id,a!=null||aoa(d),a!=null?m.hasPermission(a):m.hasPermission(d),now);
         if(step==Startup.Step.PERMISSION){
             PendingIntent p=PendingIntent.getBroadcast(c,1,new Intent(c.getPackageName()+".USB")
                     .setPackage(c.getPackageName()),PendingIntent.FLAG_IMMUTABLE);
             if(a!=null)m.requestPermission(a,p);else m.requestPermission(d,p);
         }
         if(step!=Startup.Step.SWITCH)return step;
+        try{
+            switchMode(m,d);
+            attempt.switchResult(SystemClock.elapsedRealtime(),null);
+        }catch(IOException|SecurityException error){
+            attempt.switchResult(SystemClock.elapsedRealtime(),error.getMessage());
+        }
+        return step;
+    }
+    private static void switchMode(UsbManager m,UsbDevice d)throws IOException{
         UsbDeviceConnection u=m.openDevice(d);
         if(u==null)throw new IOException("Cannot open Samsung USB device");
         try{
             byte[] v=new byte[2];
             if(u.controlTransfer(0xc0,51,0,0,v,2,2500)!=2 || (v[0]==0 && v[1]==0))
-                throw new IOException("No accessory protocol response. Unlock the other device and reconnect.");
+                throw new IOException("No accessory protocol response");
             String[] fields={"TabLink",MODEL,"Direct screen link","1"};
             for(int i=0;i<fields.length;i++){
                 byte[] b=(fields[i]+"\0").getBytes(StandardCharsets.UTF_8);
                 if(u.controlTransfer(0x40,52,0,i,b,b.length,2500)!=b.length)
                     throw new IOException("Accessory identification failed at "+i);
             }
-            u.controlTransfer(0x40,53,0,0,null,0,2500);
-            return step;
+            int result=u.controlTransfer(0x40,53,0,0,null,0,2500);
+            if(result<0)throw new IOException("USB mode switch returned "+result);
         }finally{u.close();}
     }
     private UsbDeviceConnection usb;
@@ -65,9 +90,13 @@ final class Direct implements Closeable {
     private FileInputStream input;
     private FileOutputStream output;
     private volatile boolean closed;
+    private volatile boolean paired;
     DataInputStream in;
     DataOutputStream out;
     volatile long last=SystemClock.elapsedRealtime();
+    boolean stalled(){
+        return SystemClock.elapsedRealtime()-last>(paired?48000:95000);
+    }
     synchronized void open(Context c)throws IOException{
         if(closed)throw new IOException("Cancelled");
         UsbManager m=c.getSystemService(UsbManager.class);
@@ -102,7 +131,7 @@ final class Direct implements Closeable {
             public int read(byte[] b,int off,int len)throws IOException{
                 if(len==0)return 0;
                 if(closed)throw new IOException("USB closed");
-                int n=usb==null?input.read(b,off,Math.min(len,16384)):usb.bulkTransfer(rx,b,off,Math.min(len,16384),45000);
+                int n=usb==null?input.read(b,off,Math.min(len,16384)):usb.bulkTransfer(rx,b,off,Math.min(len,16384),paired?45000:90000);
                 if(n<=0)throw new IOException("USB read timed out or disconnected");
                 last=SystemClock.elapsedRealtime();
                 return n;
@@ -126,6 +155,7 @@ final class Direct implements Closeable {
     }
     void ready(boolean tablet)throws IOException{
         Wire.ready(in,out,usb!=null,tablet);
+        paired=true;
     }
     public synchronized void close(){
         if(closed)return;
