@@ -24,6 +24,12 @@ final class VideoProfile {
         }
     }
 
+    static int decoderRank(boolean lowLatency,boolean dedicated){
+        // Capability takes priority over component naming. Preserve system
+        // order for equal candidates, including otherwise ordinary hardware.
+        return 1+(lowLatency?2:0)+(dedicated?1:0);
+    }
+
     static boolean validRate(int rate){
         for(int mbps:MBPS)if(mbps==rate)return true;
         return false;

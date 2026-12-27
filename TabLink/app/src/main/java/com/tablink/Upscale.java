@@ -60,6 +60,7 @@ final class Upscale implements AutoCloseable {
     private final float[] transform=new float[16];
     private final FloatBuffer vertices=ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private boolean haveFrame;
+    private long textureTime;
     private volatile boolean closed;
     private volatile float[] factors={1,1};
     private int vw,vh;
@@ -111,7 +112,15 @@ final class Upscale implements AutoCloseable {
     private void draw(boolean next){
         if(closed)return;
         try{
-            if(next){texture.updateTexImage();texture.getTransformMatrix(transform);haveFrame=true;}
+            if(next){
+                texture.updateTexImage();
+                // A burst of callbacks can refer to the same latest texture.
+                long stamp=texture.getTimestamp();
+                if(haveFrame && stamp>0 && stamp==textureTime)return;
+                textureTime=stamp;
+                texture.getTransformMatrix(transform);
+                haveFrame=true;
+            }
             if(vw<1||vh<1)return;
             float[] f=factors;
             glViewport(0,0,vw,vh);glClear(GL_COLOR_BUFFER_BIT);

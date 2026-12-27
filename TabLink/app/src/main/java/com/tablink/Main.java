@@ -382,7 +382,7 @@ public class Main extends Activity {
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
-    section(options,"TABLINK   /   1.20");
+    section(options,"TABLINK   /   1.21");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -849,7 +849,7 @@ public class Main extends Activity {
         });
         MediaCodec decoder;
         try{
-            decoder=VideoDecoder.open(s,target,w,h,()->socket==s,conservative);
+            decoder=VideoDecoder.open(s,target,w,h,()->socket==s,conservative,meter);
         }catch(IOException error){
             if(socket==s && surface.isValid() && !conservative){
                 prefs.edit().putBoolean("safeDecoder",true).apply();
@@ -875,13 +875,16 @@ public class Main extends Activity {
                             if(latest>=0){codec.releaseOutputBuffer(latest,false);meter.output(latestPts,System.nanoTime(),true);}
                             latest=o;latestPts=info.presentationTimeUs;
                         }else codec.releaseOutputBuffer(o,false);
-                        if(count==5)break;
+                        // No second MediaCodec call in the normal single-frame case.
+                        if(count==5 || (latest>=0 && !meter.mayHaveNewer()))break;
                         o=codec.dequeueOutputBuffer(info,0);
                         if(o<0)break;
                     }
                     if(latest<0)continue;
-                    meter.output(latestPts,System.nanoTime(),false);
-                    codec.releaseOutputBuffer(latest,true);
+                    // Use the tablet's clock for presentation. Phone uptime is unrelated.
+                    long readyNs=System.nanoTime();
+                    codec.releaseOutputBuffer(latest,readyNs);
+                    meter.output(latestPts,readyNs,false);
                     if(!shown.getAndSet(true))progress(s,"");
                 }
             }catch(Exception e){failure.set(e);s.close();}
@@ -977,7 +980,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.20").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.21").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
