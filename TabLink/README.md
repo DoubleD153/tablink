@@ -1,4 +1,7 @@
-# TabLink USB 1.13
+# TabLink USB 1.14
+
+## Automatic connection
+Plug in the cable and open TabLink on both devices. Each connects without tapping Connect. After Stop or Cancel, tap Connect or replug the cable.
 
 ## Automatic DeX
 With Extend screen on and Shizuku running, DeX starts once the tablet connects and the phone screen blacks out (hold to wake). If Shizuku stops and comes back, DeX starts again. Turn this off under Settings.
