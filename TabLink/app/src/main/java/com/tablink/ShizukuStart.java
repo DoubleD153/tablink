@@ -24,6 +24,18 @@ final class ShizukuStart {
 
     static boolean supported(Context c){return target(c)!=null;}
 
+    static boolean backgroundAllowed(Context c) {
+        return c.getPackageManager().checkPermission("android.permission.WRITE_SECURE_SETTINGS",SHIZUKU)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    static String help(Context c){
+        if(!supported(c))return "Start Shizuku in its manager.";
+        if(!configured(c))return "Save the Shizuku automation key in TabLink Settings.";
+        if(!backgroundAllowed(c))return "Shizuku needs its background start permission. Check the Shizuku notification and settings.";
+        return "Check Wi-Fi, Wireless debugging, and the automation key. Start once in Shizuku using Wireless debugging.";
+    }
+
     static boolean send(Context c){
         String key=key(c);
         if(key.isEmpty())return false;
@@ -35,7 +47,7 @@ final class ShizukuStart {
         }catch(SecurityException denied){return false;}
     }
 
-    static void edit(Context c){
+    static void edit(Main c){
         AlertDialog.Builder dialog=new AlertDialog.Builder(c).setTitle("Start Shizuku from TabLink");
         if(configured(c))dialog.setNeutralButton("Forget key",(d,w)->prefs(c).edit().remove("key").apply());
         if(!supported(c)){
@@ -55,7 +67,7 @@ final class ShizukuStart {
                     if(value.isEmpty())return;
                     prefs(c).edit().putString("key",value).apply();
                     String result=rikka.shizuku.Shizuku.pingBinder()?"Shizuku running":
-                        send(c)?"Start requested • check Shizuku status":"Unable to request start";
+                        c.requestShizuku()?"Checking Shizuku…":"Unable to request start";
                     android.widget.Toast.makeText(c,result,android.widget.Toast.LENGTH_LONG).show();
                 }).show();
     }

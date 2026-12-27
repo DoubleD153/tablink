@@ -45,6 +45,7 @@ final class GameDisplay {
         }
         Object lifecycle = null;
         int id = 0;
+        boolean isolated = false;
         Exception refused = null;
         for (int choice : choices) {
             lifecycle = Class.forName("android.hardware.display.DisplayManagerGlobal$VirtualDisplayCallback")
@@ -59,11 +60,12 @@ final class GameDisplay {
             } catch (java.lang.reflect.InvocationTargetException error) {
                 refused = error;
             }
-            if (id > 0) break;
+            if (id > 0) { isolated = choice != flags; break; }
         }
         if (id <= 0) throw refused != null ? refused : new IllegalStateException("Android refused the game display");
         token = lifecycle;
         displayId = id;
+        if (isolated) holdTablet(id);
         return id;
     }
 
@@ -71,7 +73,36 @@ final class GameDisplay {
         return DisplayManager.class.getField("VIRTUAL_DISPLAY_FLAG_" + name).getInt(null);
     }
 
+    // A CPU lock alone does not keep the virtual display's power group rendering.
+    // Only use the display-specific API. Never acquire a global screen lock.
+    private Object power;
+    private IBinder hold;
+    private Method drop;
+    boolean holding() { return hold != null; }
+    private void holdTablet(int id) {
+        if (id <= 0) return;
+        try {
+            Class<?> api = Class.forName("android.os.IPowerManager");
+            IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "power");
+            power = Class.forName(api.getName()+"$Stub").getMethod("asInterface",IBinder.class).invoke(null,binder);
+            drop = api.getMethod("releaseWakeLock",IBinder.class,int.class);
+            Method acquire = api.getMethod("acquireWakeLock",IBinder.class,int.class,String.class,String.class,
+                    android.os.WorkSource.class,String.class,int.class,Class.forName("android.os.IWakeLockCallback"));
+            IBinder token = new android.os.Binder();
+            acquire.invoke(power,token,android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK,
+                    "TabLink:tablet","com.android.shell",null,null,id,null);
+            hold = token;
+        } catch (Exception unsupported) {
+            android.util.Log.w("TabLink","Separate display power request unavailable",unsupported);
+        }
+    }
+
     void close() {
+        if (hold != null) {
+            try { drop.invoke(power,hold,0); } catch (Exception ignored) {}
+            hold = null;
+        }
         if (token == null) return;
         try {
             release.invoke(manager, token);

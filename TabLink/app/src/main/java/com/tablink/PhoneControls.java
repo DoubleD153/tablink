@@ -31,7 +31,15 @@ final class PhoneControls {
         prefs = activity.getPreferences(Context.MODE_PRIVATE);
         shizuku = button(box, "Check Shizuku");
         shizuku.setOnClickListener(v -> {
-            if (!Shizuku.pingBinder() && ShizukuStart.send(activity))
+            if (activity.startFailed && !Shizuku.pingBinder()) {
+                new AlertDialog.Builder(activity).setTitle("Shizuku did not start")
+                    .setMessage(ShizukuStart.help(activity))
+                    .setPositiveButton("Retry",(d,w)->activity.requestShizuku())
+                    .setNeutralButton("Open Shizuku",(d,w)->openShizuku())
+                    .setNegativeButton("Cancel",null).show();
+                return;
+            }
+            if (!Shizuku.pingBinder() && activity.requestShizuku())
                 Toast.makeText(activity, "Starting Shizuku…", Toast.LENGTH_SHORT).show();
             else if (ShizukuStart.supported(activity)) ShizukuStart.edit(activity);
             else openShizuku();
@@ -122,9 +130,10 @@ final class PhoneControls {
         if (needService && now >= nextCheck) {
             boolean ready = Shizuku.pingBinder();
             setText(shizuku, activity.assisted.ready() ? "Shizuku • launcher ready" :
-                    ready ? "Shizuku running" : !ShizukuStart.supported(activity) ? "Open Shizuku • start service" :
+                    ready ? "Shizuku running" : activity.startingShizuku ? "Starting Shizuku…" :
+                    activity.startFailed ? "Shizuku • retry or open" : !ShizukuStart.supported(activity) ? "Open Shizuku • start service" :
                     ShizukuStart.configured(activity) ? "Start Shizuku" : "Set up Shizuku start");
-            shizuku.setEnabled(!ready);
+            shizuku.setEnabled(!ready && !activity.startingShizuku);
             nextCheck = now + 1500;
         }
         repeat.setVisibility(live && !gaming && saved != null ? VISIBLE : GONE);

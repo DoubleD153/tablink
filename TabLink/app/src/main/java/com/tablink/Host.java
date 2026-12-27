@@ -233,10 +233,9 @@ public class Host extends Service {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
-        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,10);
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
         if(pass<2){
             fmt.setInteger(MediaFormat.KEY_LATENCY,1);
-            if(fps==60)fmt.setInteger(MediaFormat.KEY_OPERATING_RATE,Short.MAX_VALUE);
             fmt.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,fps);
         }
         if(pass==0){
@@ -272,7 +271,7 @@ public class Host extends Service {
     }
  }
  void stream(int quality,int shape){
-    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+    try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
     SoundPipe sound=null;long streamId=0;
     try{
         link=new Direct();

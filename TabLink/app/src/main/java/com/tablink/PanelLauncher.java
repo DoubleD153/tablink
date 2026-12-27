@@ -25,6 +25,7 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
             surface.release();
         }
     }
+    @Override public synchronized boolean tabletAwake() { return game.holding(); }
     private int panel = -1;
     private String launchedPackage;
     private int uid = -1;

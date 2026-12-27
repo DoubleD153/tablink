@@ -66,14 +66,15 @@ public class Main extends Activity {
  private long manualDexUntil;
  private boolean dexTried,dexStopped,blackedOnce;
  private String lockStatus="";
- void checkLockSupport(int launchId){
+ void checkLockSupport(int launchId,boolean tabletAwake){
     lockStatus="";
     if(!getPreferences(MODE_PRIVATE).getBoolean("separateLock",false))return;
     android.hardware.display.DisplayManager manager=getSystemService(android.hardware.display.DisplayManager.class);
     Display display=manager.getDisplay(launchId);
     // Display.FLAG_ALWAYS_UNLOCKED is bit 9, distinct from the creation flag.
     boolean supported=display!=null && (display.getFlags() & (1<<9))!=0;
-    lockStatus=supported?"\nSeparate tablet lock flag accepted • test with side button":"\nSeparate lock unavailable • use blackout";
+    lockStatus=!supported?"\nSeparate lock unavailable • use blackout":
+        tabletAwake?"\nTablet wake lock acquired • test with side button":"\nIndependent lock allowed • tablet wake lock unavailable";
     Toast.makeText(this,lockStatus.trim(),Toast.LENGTH_LONG).show();
  }
  void desktopStarted(){
@@ -108,12 +109,13 @@ public class Main extends Activity {
     if(!shizuku){
         dexTried=false;
         long now=SystemClock.elapsedRealtime();
-        if(now>=nextShizukuStart && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
+        if(!startingShizuku && !startFailed && now>=nextShizukuStart && getPreferences(MODE_PRIVATE).getBoolean("prepareShizuku",true)){
             nextShizukuStart=now+30000;
-            ShizukuStart.send(this);
+            requestShizuku();
         }
         return;
     }
+    startFailed=false;
     if(dexTried||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
     manualDexUntil=0;
     dexTried=true;
@@ -302,7 +304,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.15",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.16",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -311,7 +313,7 @@ public class Main extends Activity {
     primary.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff74e2c8));
     box.addView(primary,new LinearLayout.LayoutParams(-1,-2));
     primary.setOnClickListener(v->{
-        if(Host.active){assisted.reset();stopService(new Intent(this,Host.class));return;}
+        if(Host.active){stopShizukuWait();assisted.reset();stopService(new Intent(this,Host.class));return;}
         if(preparingLauncher){cancelAttempt("Connection cancelled.");return;}
         if(attempt!=null){cancelAttempt("Cancelled. Tap Connect to retry.");return;}
         if(!busy)begin();
@@ -327,9 +329,9 @@ public class Main extends Activity {
     dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
         dexStopped=false;
         if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
-        else if(ShizukuStart.send(this)){
+        else if(requestShizuku()){
             dexTried=false;
-            manualDexUntil=SystemClock.elapsedRealtime()+20000;
+            manualDexUntil=SystemClock.elapsedRealtime()+35000;
             nextShizukuStart=manualDexUntil+10000;
             Toast.makeText(this,"Starting Shizuku…",Toast.LENGTH_SHORT).show();
         }
@@ -488,12 +490,13 @@ public class Main extends Activity {
  }
  void cancelAttempt(String message){
     preparingLauncher=waitingForManager=false;
-    ui.removeCallbacks(checkManager);ui.removeCallbacks(pollShizuku);
+    ui.removeCallbacks(checkManager);stopShizukuWait();
     assisted.reset();
     attempt=null;busy=false;Host.state=message;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);updateAction();
  }
  void begin(){
+    startFailed=false;
     options.setVisibility(View.GONE);
     if(!tablet){
         selectedQuality=quality.getSelectedItemPosition();
@@ -509,10 +512,9 @@ public class Main extends Activity {
         updateAction();
         if(rikka.shizuku.Shizuku.pingBinder()){
             assisted.prepare();
-        }else if(ShizukuStart.send(this)){
-            Host.state="Starting Shizuku…";
-            nextShizukuStart=SystemClock.elapsedRealtime()+30000;
-            awaitShizuku(20);
+        }else if(requestShizuku()){
+            // Accessory negotiation and manager startup are independent.
+            launcherPrepared("");
         }else if(getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api")!=null){
             waitingForManager=true;
             Host.state="Start Shizuku, then return here to continue.";
@@ -523,17 +525,47 @@ public class Main extends Activity {
     }
     connectUsb();
  }
- private int shizukuSeconds;
- private final Runnable pollShizuku=()->awaitShizuku(shizukuSeconds-1);
- private void awaitShizuku(int seconds){
+ private long nextShizukuStart, startTime;
+ private boolean retried;
+ boolean startingShizuku, startFailed;
+ void stopShizukuWait(){
     ui.removeCallbacks(pollShizuku);
-    if(!preparingLauncher)return;
-    shizukuSeconds=seconds;
-    if(rikka.shizuku.Shizuku.pingBinder())assisted.prepare();
-    else if(seconds>0)ui.postDelayed(pollShizuku,1000);
-    else launcherPrepared("Shizuku did not start. Check Wi-Fi, Wireless debugging and the auto-start key.");
+    startingShizuku=false;
  }
- private long nextShizukuStart;
+ boolean requestShizuku(){
+    if(startingShizuku)return true;
+    if(!ShizukuStart.send(this))return false;
+    startTime=SystemClock.elapsedRealtime();
+    nextShizukuStart=startTime+35000;
+    startingShizuku=true;
+    startFailed=retried=false;
+    ui.postDelayed(pollShizuku,500);
+    return true;
+ }
+ private final Runnable pollShizuku=new Runnable(){
+    public void run(){
+        if(!startingShizuku||isDestroyed()||isFinishing())return;
+        if(rikka.shizuku.Shizuku.pingBinder()){
+            stopShizukuWait();
+            if(!Host.active&&!busy)Toast.makeText(Main.this,"Shizuku running",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long elapsed=SystemClock.elapsedRealtime()-startTime;
+        if(elapsed>=30000){
+            stopShizukuWait();
+            startFailed=true;
+            manualDexUntil=0;
+            Toast.makeText(Main.this,ShizukuStart.help(Main.this),Toast.LENGTH_LONG).show();
+            return;
+        }
+        if(elapsed>=12000&&!retried&&resumed){
+            retried=true;
+            ShizukuStart.send(Main.this);
+        }
+        ui.postDelayed(this,500);
+    }
+ };
+
  void launcherPrepared(String error){
     if(!preparingLauncher || isFinishing() || isDestroyed())return;
     preparingLauncher=waitingForManager=false;
@@ -647,7 +679,7 @@ public class Main extends Activity {
     if(assisted!=null && assisted.pad.forward(event))return true;
     return super.dispatchGenericMotionEvent(event);
  }
- protected void onDestroy(){ui.removeCallbacks(pollShizuku);assisted.reset();attempt=null;disconnect();super.onDestroy();}
+ protected void onDestroy(){stopShizukuWait();assisted.reset();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
     lastAudioPacket=0;
@@ -938,7 +970,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.15").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.16").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

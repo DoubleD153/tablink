@@ -11,5 +11,6 @@ interface IPanelLauncher {
     String axes(in MotionEvent event) = 4;
     String focusGame() = 5;
     int createGameDisplay(in Surface surface, int width, int height, int density, boolean desktop, boolean separateLock) = 6;
+    boolean tabletAwake() = 8;
     String touch(in MotionEvent event, int displayId) = 7;
 }

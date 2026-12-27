@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(27);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(28);
     }
 
     void prepare() {
@@ -134,7 +134,7 @@ final class AssistedLaunch {
         ComponentName target;
         int display;
         boolean ownFocus;
-        boolean switched;
+        boolean switched, tabletAwake;
         boolean desktop;
         int width, height;
         int launchId;
@@ -170,7 +170,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.15 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.16 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -238,6 +238,7 @@ final class AssistedLaunch {
                         launchId = service.createGameDisplay(output, metrics.widthPixels,
                                 metrics.heightPixels,
                                 desktop ? metrics.widthPixels / 8 : metrics.densityDpi, desktop, separateLock);
+                        if(separateLock)tabletAwake=service.tabletAwake();
                         if (Host.panel != display) return;
                     }
                     String result = desktop ? "" : service.launch(
@@ -281,7 +282,7 @@ final class AssistedLaunch {
                 Host.home(false);
                 if (ownFocus) {
                     Host.touchSink = new TouchInjector(service, launchId, width, height);
-                    activity.checkLockSupport(launchId);
+                    activity.checkLockSupport(launchId,tabletAwake);
                 }
                 if (desktop) {
                     Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet. Touch it to control.";

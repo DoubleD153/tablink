@@ -1,4 +1,9 @@
-# TabLink USB 1.15
+# TabLink USB 1.16
+
+## Changes in 1.16
+With an automation key, USB setup and Shizuku startup run together. TabLink checks for a live service for 30 seconds and retries once after 12 seconds when foregrounded. If startup fails, tap Shizuku → Retry or Open. The external manager is still required. The thedjchi fork needs its background start permission and a successful manual start using Wireless debugging.
+
+With independent lock enabled, TabLink requests a screen wake lock for the new tablet display group only. Check the phone status for the result. This can increase battery use. Samsung may still suspend playback. The encoder uses the previous one-second keyframe interval again. For 1920 × 1200 on a Tab A9+, choose 16:10, Sharp or Maximum, and leave Battery saver off.
 
 ## Lock and Shizuku start
 Before connecting, enable **Keep tablet active when phone locks** in phone Settings. Start DeX or Game display, then press the phone's side button. The tablet can remain accessible to anyone nearby. Android or Samsung may decline this mode or suspend the display. Blackout is a visual fallback only. Mirroring and audio capture can stop on lock. The optional foreground controller relay stops on lock, so use native controller input.
