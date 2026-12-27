@@ -81,6 +81,9 @@ final class VideoDecoder {
                 if (attempt == 0 && !conservative) {
                     step = "options";
                     format.setInteger(MediaFormat.KEY_PRIORITY,0);
+                    format.setInteger(MediaFormat.KEY_OPERATING_RATE,Short.MAX_VALUE);
+                    // Qualcomm decoders ignore unknown keys elsewhere.
+                    format.setInteger("vendor.qti-ext-dec-low-latency.enable",1);
                     if (Build.VERSION.SDK_INT >= 30 && codec.getCodecInfo().getCapabilitiesForType(AVC)
                             .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency))
                         format.setInteger(MediaFormat.KEY_LOW_LATENCY,1);

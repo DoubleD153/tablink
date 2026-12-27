@@ -5,6 +5,7 @@ public class Host extends Service {
  GameGuard guard;
  volatile long captureSize;
  boolean independent;
+ private PowerManager.WakeLock awake;
  private int fps=60;
  private Notification notification;
  private volatile Playback playback;
@@ -208,6 +209,12 @@ public class Host extends Service {
             }
         }
         guard=new GameGuard(this);active=true;running=true;
+        if(independent){
+            // The stream keeps running with the phone locked. Released when sharing stops.
+            awake=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"TabLink:stream");
+            awake.setReferenceCounted(false);
+            awake.acquire(12*60*60*1000L);
+        }
         int quality=i.getIntExtra("quality",VideoProfile.DEFAULT);
         int shape=i.getIntExtra("shape",VideoProfile.AUTO);
         new Thread(()->stream(quality,shape),"TabLink-stream").start();
@@ -226,9 +233,10 @@ public class Host extends Service {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
-        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,10);
         if(pass<2){
             fmt.setInteger(MediaFormat.KEY_LATENCY,1);
+            if(fps==60)fmt.setInteger(MediaFormat.KEY_OPERATING_RATE,Short.MAX_VALUE);
             fmt.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,fps);
         }
         if(pass==0){
@@ -426,6 +434,7 @@ public class Host extends Service {
  public void onDestroy(){
     destroyed=true;active=false;stopPanel();
     running=false;
+    if(awake!=null&&awake.isHeld())awake.release();
     if(guard!=null)guard.destroy();
     closeSockets();
     if(!state.startsWith("Host error")&&!state.startsWith("Host setup"))state="Stopped";

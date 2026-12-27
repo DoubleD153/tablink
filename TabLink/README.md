@@ -1,4 +1,7 @@
-# TabLink USB 1.14
+# TabLink USB 1.15
+
+## Lock and Shizuku start
+DeX is set up to keep running when the phone is locked; game audio capture may stop. With the thedjchi Shizuku fork, save its automation auth key under Settings to start Shizuku without leaving TabLink.
 
 ## Automatic connection
 Plug in the cable and open TabLink on both devices. Each connects without tapping Connect. After Stop or Cancel, tap Connect or replug the cable.

@@ -27,23 +27,36 @@ final class GameDisplay {
         manager = Class.forName(api.getName() + "$Stub").getMethod("asInterface", IBinder.class)
                 .invoke(null, binder);
         release = api.getMethod("releaseVirtualDisplay", callback);
-        Object lifecycle = Class.forName("android.hardware.display.DisplayManagerGlobal$VirtualDisplayCallback")
-                .getConstructor(VirtualDisplay.Callback.class, Executor.class).newInstance(null, null);
         int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 | flag("TRUSTED") | flag("OWN_FOCUS") | flag("DESTROY_CONTENT_ON_REMOVAL");
         // DeX needs a display that accepts touch and draws its own taskbar (hidden AOSP flags 6 and 9).
         if (desktop) flags |= (1 << 6) | (1 << 9);
-        Object settings = builder.getConstructor(String.class, int.class, int.class, int.class)
-                .newInstance(desktop ? "TabLink DeX" : "TabLink Game", width, height, density);
-        builder.getMethod("setSurface", Surface.class).invoke(settings, output);
-        builder.getMethod("setFlags", int.class).invoke(settings, flags);
-        Object spec = builder.getMethod("build").invoke(settings);
         Method create = api.getMethod("createVirtualDisplay", config, callback,
                 Class.forName("android.media.projection.IMediaProjection"), String.class);
-        int id = (int) create.invoke(manager, spec, lifecycle, null, "com.android.shell");
-        if (id <= 0) throw new IllegalStateException("Android refused the game display");
+        // Own display group and always unlocked (flags 11 and 12) let DeX outlive the phone lock.
+        // Fall back to the plain display if this phone refuses them.
+        int[] choices = desktop ? new int[]{flags | (1 << 11) | (1 << 12), flags} : new int[]{flags};
+        Object lifecycle = null;
+        int id = 0;
+        Exception refused = null;
+        for (int choice : choices) {
+            lifecycle = Class.forName("android.hardware.display.DisplayManagerGlobal$VirtualDisplayCallback")
+                    .getConstructor(VirtualDisplay.Callback.class, Executor.class).newInstance(null, null);
+            Object settings = builder.getConstructor(String.class, int.class, int.class, int.class)
+                    .newInstance(desktop ? "TabLink DeX" : "TabLink Game", width, height, density);
+            builder.getMethod("setSurface", Surface.class).invoke(settings, output);
+            builder.getMethod("setFlags", int.class).invoke(settings, choice);
+            Object spec = builder.getMethod("build").invoke(settings);
+            try {
+                id = (int) create.invoke(manager, spec, lifecycle, null, "com.android.shell");
+            } catch (java.lang.reflect.InvocationTargetException error) {
+                refused = error;
+            }
+            if (id > 0) break;
+        }
+        if (id <= 0) throw refused != null ? refused : new IllegalStateException("Android refused the game display");
         token = lifecycle;
         displayId = id;
         return id;

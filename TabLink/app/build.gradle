@@ -18,8 +18,8 @@ android {
         applicationId 'com.tablink.direct.usblink'
         minSdk 29
         targetSdk 34
-        versionCode 26
-        versionName '1.14'
+        versionCode 27
+        versionName '1.15'
     }
 }
 dependencies {

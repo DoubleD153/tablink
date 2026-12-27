@@ -30,7 +30,11 @@ final class PhoneControls {
         this.activity = activity;
         prefs = activity.getPreferences(Context.MODE_PRIVATE);
         shizuku = button(box, "Check Shizuku");
-        shizuku.setOnClickListener(v -> openShizuku());
+        shizuku.setOnClickListener(v -> {
+            if (!Shizuku.pingBinder() && ShizukuStart.send(activity))
+                Toast.makeText(activity, "Starting Shizuku…", Toast.LENGTH_SHORT).show();
+            else openShizuku();
+        });
         repeat = button(box, "");
         loadGame();
         repeat.setOnClickListener(v -> {
