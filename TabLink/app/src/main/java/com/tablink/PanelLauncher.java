@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit;
 public final class PanelLauncher extends IPanelLauncher.Stub {
     private final GameDisplay game = new GameDisplay();
 
-    @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density) {
+    @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density, boolean desktop) {
         try {
-            return game.open(surface, width, height, density);
+            return game.open(surface, width, height, density, desktop);
         } catch (Exception ex) {
             throw new IllegalStateException("Game display: " + (ex.getCause() == null ? ex : ex.getCause()));
         } finally {
@@ -104,6 +104,33 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
         } finally {
             event.recycle();
         }
+    }
+
+    @Override public synchronized String touch(MotionEvent event, int displayId) {
+        try {
+            // Only ever inject into the display this service created.
+            if (!game.is(displayId)) return "Tablet display is closed";
+            if (!event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) return "Not a touch event";
+            if (inject == null) resolveInput();
+            setDisplay.invoke(event, displayId);
+            // Mode 0 does not wait for the app; uid -1 allows any window on our display.
+            if (Boolean.TRUE.equals(inject.invoke(input, event, 0, -1))) return "";
+            return "Android rejected the touch";
+        } catch (Exception ex) {
+            return String.valueOf(ex.getCause() == null ? ex : ex.getCause());
+        } finally {
+            event.recycle();
+        }
+    }
+
+    private void resolveInput() throws Exception {
+        IBinder binder = (IBinder) Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String.class).invoke(null, "input");
+        input = Class.forName("android.hardware.input.IInputManager$Stub")
+                .getMethod("asInterface", IBinder.class).invoke(null, binder);
+        setDisplay = InputEvent.class.getMethod("setDisplayId", int.class);
+        inject = Class.forName("android.hardware.input.IInputManager")
+                .getMethod("injectInputEventToTarget", InputEvent.class, int.class, int.class);
     }
 
     @Override public void destroy() {

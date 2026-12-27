@@ -12,9 +12,11 @@ final class GameDisplay {
     private Object manager;
     private Object token;
     private Method release;
+    private int displayId = -1;
     boolean active() { return token != null; }
+    boolean is(int id) { return token != null && displayId == id; }
 
-    int open(Surface output, int width, int height, int density) throws Exception {
+    int open(Surface output, int width, int height, int density, boolean desktop) throws Exception {
         if (token != null) throw new IllegalStateException("Game display already active");
         Class<?> api = Class.forName("android.hardware.display.IDisplayManager");
         Class<?> callback = Class.forName("android.hardware.display.IVirtualDisplayCallback");
@@ -31,8 +33,10 @@ final class GameDisplay {
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
                 | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
                 | flag("TRUSTED") | flag("OWN_FOCUS") | flag("DESTROY_CONTENT_ON_REMOVAL");
+        // DeX needs a display that accepts touch and draws its own taskbar (hidden AOSP flags 6 and 9).
+        if (desktop) flags |= (1 << 6) | (1 << 9);
         Object settings = builder.getConstructor(String.class, int.class, int.class, int.class)
-                .newInstance("TabLink Game", width, height, density);
+                .newInstance(desktop ? "TabLink DeX" : "TabLink Game", width, height, density);
         builder.getMethod("setSurface", Surface.class).invoke(settings, output);
         builder.getMethod("setFlags", int.class).invoke(settings, flags);
         Object spec = builder.getMethod("build").invoke(settings);
@@ -41,6 +45,7 @@ final class GameDisplay {
         int id = (int) create.invoke(manager, spec, lifecycle, null, "com.android.shell");
         if (id <= 0) throw new IllegalStateException("Android refused the game display");
         token = lifecycle;
+        displayId = id;
         return id;
     }
 

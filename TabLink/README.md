@@ -1,4 +1,10 @@
-# TabLink USB 1.1
+# TabLink USB 1.11
+
+## Updates
+The app checks GitHub releases at launch, and from Settings > Check for updates. This needs a public repository and the TABLINK_KEYSTORE_B64 Actions secret, so that every release is signed with the same key. Releases are published from main. Raise versionCode for each release.
+
+## DeX on the tablet (experimental)
+Needs a phone on One UI 8 or later, with Shizuku running. Turn on Extend screen, connect both devices, then tap Start DeX on tablet on the phone. Use a Bluetooth mouse or keyboard paired to the phone. Touching the tablet controls DeX or the Shizuku game display (not Standard Extend). Tap the ⋮ corner button for picture size, details and disconnect.
 Install 1.1 on both devices. Use a trusted direct data cable, both devices unlocked, USB tethering off. Transfers are not encrypted. Start with a low tablet media volume.
 
 ## Mirror

@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(20);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(22);
     }
 
     void prepare() {
@@ -80,12 +80,35 @@ final class AssistedLaunch {
         }
     }
 
+    /** Gives the tablet a display of its own with no app on it, so One UI can put DeX there. */
+    void desktop(int display) {
+        if (Host.panel != display || pending != null) return;
+        boolean warm = ready();
+        if (warm) {
+            pending = prepared;
+            prepared = null;
+        } else {
+            reset();
+            pending = new Attempt(null, -1, false);
+        }
+        pending.desktop = true;
+        pending.ownFocus = true;
+        pending.display = pending.launchId = display;
+        if (warm) {
+            main.postDelayed(pending.timeout, 15000);
+            pending.launch();
+        } else pending.start();
+    }
+
     boolean usingGameDisplay() {
         return (session != null && session.ownFocus) || (pending != null && pending.ownFocus);
     }
 
     void cancel() {
         pad.detach();
+        TouchSink touching = Host.touchSink;
+        Host.touchSink = null;
+        if (touching != null) new Thread(touching::cancel, "TouchCancel").start();
         Attempt old = pending != null ? pending : session;
         if (old == null) return;
         pending = null;
@@ -110,6 +133,8 @@ final class AssistedLaunch {
         int display;
         boolean ownFocus;
         boolean switched;
+        boolean desktop;
+        int width, height;
         int launchId;
         final Runnable timeout = () -> finish("Shizuku timed out. Check permission and retry.");
         boolean bound;
@@ -143,17 +168,17 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.8 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.11 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
-            if (target != null && Host.panel != display) {
+            if ((target != null || desktop) && Host.panel != display) {
                 cancel();
                 return;
             }
             main.removeCallbacks(timeout);
             main.postDelayed(timeout, 15000);
-            if (target != null) Host.panelNote = "Waiting for Shizuku…";
+            if (target != null || desktop) Host.panelNote = "Waiting for Shizuku…";
             try {
                 bound = true;
                 Shizuku.bindUserService(args, this);
@@ -169,7 +194,7 @@ final class AssistedLaunch {
                 return;
             }
             service = IPanelLauncher.Stub.asInterface(binder);
-            if (target == null) {
+            if (target == null && !desktop) {
                 main.removeCallbacks(timeout);
                 Shizuku.removeRequestPermissionResultListener(this);
                 pending = null;
@@ -202,14 +227,17 @@ final class AssistedLaunch {
                 finish(ex.toString());
                 return;
             }
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
             new Thread(() -> {
                 try {
                     if (ownFocus) {
                         launchId = service.createGameDisplay(output, metrics.widthPixels,
-                                metrics.heightPixels, metrics.densityDpi);
+                                metrics.heightPixels,
+                                desktop ? metrics.widthPixels / 8 : metrics.densityDpi, desktop);
                         if (Host.panel != display) return;
                     }
-                    String result = service.launch(
+                    String result = desktop ? "" : service.launch(
                             target.getPackageName(), target.getClassName(), launchId);
                     main.post(() -> finish(result));
                 } catch (Exception ex) {
@@ -233,7 +261,7 @@ final class AssistedLaunch {
 
         void finish(String error) {
             if (pending != this) return;
-            if (target == null) {
+            if (target == null && !desktop) {
                 cancel();
                 activity.launcherPrepared(error);
                 return;
@@ -248,6 +276,11 @@ final class AssistedLaunch {
                 session = this;
                 pending = null;
                 Host.home(false);
+                if (ownFocus) Host.touchSink = new TouchInjector(service, launchId, width, height);
+                if (desktop) {
+                    Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet. Touch it to control.";
+                    return;
+                }
                 Host.panelNote = ownFocus
                         ? "Game display " + launchId + " • Try the controller, then Try controller relay if needed."
                         : "When the game appears, tap Focus game. Use the controller without touching the phone.";

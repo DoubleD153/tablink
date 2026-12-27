@@ -2,6 +2,9 @@ name: Build TabLink APK
 
 on: [push, workflow_dispatch]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,9 +37,18 @@ jobs:
         working-directory: TabLink
         run: |
           javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile}.java tests/*.java
-          for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest; do
+          for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest; do
             java -ea -cp out com.tablink.$t
           done
+
+      - name: Load signing key
+        env:
+          KEY: ${{ secrets.TABLINK_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/tablink.p12"
+            echo "TABLINK_KEYSTORE=$RUNNER_TEMP/tablink.p12" >> "$GITHUB_ENV"
+          fi
 
       - name: Build APK
         working-directory: TabLink
@@ -47,3 +59,16 @@ jobs:
           name: TabLink-APK
           path: TabLink/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Only signed builds of main become updates. Tags are v<versionCode>.
+      - name: Publish update
+        if: github.ref == 'refs/heads/main' && env.TABLINK_KEYSTORE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CODE=$(grep -oP 'versionCode \K[0-9]+' TabLink/app/build.gradle)
+          NAME=$(grep -oP "versionName '\K[^']+" TabLink/app/build.gradle)
+          cp TabLink/app/build/outputs/apk/debug/*.apk TabLink.apk
+          if ! gh release view "v$CODE" >/dev/null 2>&1; then
+            gh release create "v$CODE" TabLink.apk --target "$GITHUB_SHA" --title "TabLink $NAME" --notes "TabLink $NAME"
+          fi

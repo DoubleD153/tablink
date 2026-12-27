@@ -3,12 +3,23 @@ android {
     namespace 'com.tablink'
     compileSdk 35
     buildFeatures { aidl true }
+    // The keystore comes from a GitHub secret and is never committed. Without it, builds use the temporary debug key.
+    def keystore = System.getenv('TABLINK_KEYSTORE')
+    if (keystore) {
+        signingConfigs.debug {
+            storeFile file(keystore)
+            storeType 'pkcs12'
+            storePassword 'tablink-update'
+            keyAlias 'tablink'
+            keyPassword 'tablink-update'
+        }
+    }
     defaultConfig {
         applicationId 'com.tablink.direct.usblink'
         minSdk 29
         targetSdk 34
-        versionCode 20
-        versionName '1.8'
+        versionCode 23
+        versionName '1.11'
     }
 }
 dependencies {

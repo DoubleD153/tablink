@@ -93,6 +93,29 @@ public class Host extends Service {
  static volatile boolean panelVisible;
  private static Host currentHost;
  static Runnable onGameStop;
+ static volatile TouchSink touchSink;
+ // Drains what the tablet sends. Keeps reading even with no sink so the tablet never blocks.
+ private void readTouches(Direct source,long id){
+    source.readsAlive=false;
+    Thread reader=new Thread(()->{
+        TouchSink used=null;
+        try{
+            while(running&&link==source){
+                Wire.Touch t=Wire.readTouch(source.in,id);
+                TouchSink sink=touchSink;
+                if(t.action==Wire.KEEPALIVE||sink==null)continue;
+                used=sink;
+                sink.touch(t);
+            }
+        }catch(IOException e){
+            android.util.Log.i("TabLink","Touch input ended",e);
+        }finally{
+            if(used!=null)used.cancel();
+        }
+    },"TabLink-touch");
+    reader.setDaemon(true);
+    reader.start();
+ }
  static Surface takeGameSurface(int expected){
     Host host=currentHost;
     if(host==null||panel!=expected||!host.running||host.destroyed||host.display==null
@@ -258,6 +281,7 @@ public class Host extends Service {
         Wire.Receiver receiver=Wire.receiver(link.in);
         long id=receiver.id;
         if(!running)return;
+        readTouches(link,id);
         DataOutputStream out=link.out;
         VideoProfile profile=new VideoProfile(quality,shape,independent,receiver.native60);
         try{startEncoder(profile);}

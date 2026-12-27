@@ -11,7 +11,7 @@ public class Main extends Activity {
     if(rikka.shizuku.Shizuku.pingBinder())this.assisted.prepare();
     else launcherPrepared("Shizuku is still stopped. Continuing with standard USB.");
  };
- Button launch,testSound,controller,focusGame;
+ Button dex,launch,testSound,controller,focusGame;
  boolean independent,filterOn;
  CheckBox second;
  Button home,probe;
@@ -197,7 +197,7 @@ public class Main extends Activity {
         resizeVideo();
     });
  }
- public void onCreate(Bundle b){super.onCreate(b);assisted=new AssistedLaunch(this);menu();}
+ public void onCreate(Bundle b){super.onCreate(b);assisted=new AssistedLaunch(this);menu();if(b==null&&!Host.active)Updater.check(this,false);}
  boolean tablet; volatile boolean resumed;
  volatile Startup attempt;
  Button primary;
@@ -218,7 +218,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.8",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.11",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -240,6 +240,10 @@ public class Main extends Activity {
     second.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("extend11",on).apply());
     box.addView(second);
     phoneControls=tablet?null:new PhoneControls(this,box);
+    dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
+        if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
+        else if(phoneControls!=null)phoneControls.openShizuku();
+    });box.addView(dex);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
     focusGame=new Button(this);
     focusGame.setText("Focus game • Xbox controller");
@@ -251,7 +255,7 @@ public class Main extends Activity {
     testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
     home=new Button(this);home.setOnClickListener(v->{
         if(assisted.usingGameDisplay()) {
-            new AlertDialog.Builder(this).setTitle("Close game display?")
+            new AlertDialog.Builder(this).setTitle("Close tablet display?")
                     .setMessage("Save game progress first. This returns to the test picture.")
                     .setPositiveButton("Close display",(d,w)->assisted.cancel())
                     .setNegativeButton("Cancel",null).show();
@@ -307,7 +311,7 @@ public class Main extends Activity {
         speaker.setChecked(prefs.getBoolean("speaker",false));
         speaker.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("speaker",on).apply());
         options.addView(speaker);
-        label(options,"Tap for Full, Zoom or Fit. Hold for decoder timing and audio status. Press Back to disconnect.",15,0xffbed1df);
+        label(options,"Touches control DeX or the game display. Tap ⋮ for picture size and stream details. Press Back to disconnect.",15,0xffbed1df);
     }
     Button swap=new Button(this);swap.setAllCaps(false);swap.setText(tablet?"Use as phone":"Use as tablet");
     swap.setOnClickListener(v->{
@@ -315,6 +319,9 @@ public class Main extends Activity {
         prefs.edit().putBoolean("tablet",!tablet).apply();menu();
     });
     options.addView(swap);
+    Button update=new Button(this);update.setAllCaps(false);update.setText("Check for updates");
+    update.setOnClickListener(v->Updater.check(this,true));
+    options.addView(update);
     setContentView(scroll);updateAction();
  }
  void updateAction(){
@@ -334,6 +341,7 @@ public class Main extends Activity {
     boolean gaming=assisted.usingGameDisplay();
     launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
+    dex.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
     if(phoneControls!=null)phoneControls.refresh(live,gaming);
     if(assisted.pad.stale(panel))assisted.cancel();
     if(Host.panelVisible)assisted.pad.stop();
@@ -345,7 +353,7 @@ public class Main extends Activity {
     second.setEnabled(!busy);
     home.setVisibility(live?View.VISIBLE:View.GONE);
     probe.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
-    String toggle=gaming?"Close game display":Host.panelVisible?"Hide test picture":"Show test picture";
+    String toggle=gaming?"Close tablet display":Host.panelVisible?"Hide test picture":"Show test picture";
     if(!toggle.contentEquals(home.getText()))home.setText(toggle);
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
@@ -526,16 +534,21 @@ public class Main extends Activity {
     overlay.setGravity(Gravity.CENTER);
     overlay.setText("Waiting for phone over USB…");
     frame.addView(overlay);
-    overlay.setContentDescription("Change picture size");
-    overlay.setOnClickListener(v->{
+    overlay.setOnTouchListener((v,event)->{sendTouch(v,event);return true;});
+    Button more=new Button(this);
+    more.setText("⋮");more.setTextSize(20);more.setAlpha(.45f);
+    more.setContentDescription("Picture size, details and disconnect");
+    FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);
+    frame.addView(more,corner);
+    more.setOnClickListener(v->new AlertDialog.Builder(this)
+        .setItems(new String[]{"Picture size","Stream details","Disconnect"},(d,which)->{
+            if(which==1){tabletDetails();return;}
+            if(which==2){leave();return;}
         mode=(mode+1)%modes.length;
         resizeVideo();
         getPreferences(MODE_PRIVATE).edit().putInt("scale",mode).apply();
         Toast.makeText(this,modes[mode],Toast.LENGTH_SHORT).show();
-    });
-    overlay.setOnLongClickListener(v->{
-        tabletDetails();return true;
-    });
+    }).show());
     view.getHolder().addCallback(new SurfaceHolder.Callback(){
         private Direct owned;
         public void surfaceCreated(SurfaceHolder h){
@@ -556,6 +569,49 @@ public class Main extends Activity {
         }
     });
     setContentView(frame);
+ }
+ private volatile java.util.concurrent.BlockingQueue<Wire.Touch> touches;
+ private void sendTouch(View view,MotionEvent event){
+    java.util.concurrent.BlockingQueue<Wire.Touch> queue=touches;
+    int masked=event.getActionMasked();
+    boolean known=masked==MotionEvent.ACTION_DOWN||masked==MotionEvent.ACTION_UP||masked==MotionEvent.ACTION_MOVE
+            ||masked==MotionEvent.ACTION_CANCEL||masked==MotionEvent.ACTION_POINTER_DOWN||masked==MotionEvent.ACTION_POINTER_UP;
+    if(queue==null||!known||video==null||view.getWidth()<1||view.getHeight()<1)return;
+    float[] scale=ScreenScale.scales(mode,view.getWidth(),view.getHeight(),sourceW,sourceH,encoded);
+    int count=Math.min(event.getPointerCount(),Wire.MAX_POINTERS);
+    if(event.getActionIndex()>=count)return;
+    Wire.Touch t=new Wire.Touch(event.getAction(),count);
+    for(int i=0;i<count;i++){
+        t.ids[i]=event.getPointerId(i);
+        t.x[i]=ScreenScale.fraction(event.getX(i),view.getWidth(),scale[0]);
+        t.y[i]=ScreenScale.fraction(event.getY(i),view.getHeight(),scale[1]);
+    }
+    if(!queue.offer(t)){
+        // The link is badly behind. Drop the gesture instead of replaying it late.
+        queue.clear();
+        Wire.Touch stop=new Wire.Touch(MotionEvent.ACTION_CANCEL,count);
+        System.arraycopy(t.ids,0,stop.ids,0,count);
+        System.arraycopy(t.x,0,stop.x,0,count);
+        System.arraycopy(t.y,0,stop.y,0,count);
+        queue.offer(stop);
+    }
+ }
+ private void writeTouches(Direct session,long id){
+    java.util.concurrent.BlockingQueue<Wire.Touch> queue=new java.util.concurrent.ArrayBlockingQueue<>(256);
+    touches=queue;
+    session.writesAlive=false;
+    Thread writer=new Thread(()->{
+        try{
+            while(socket==session){
+                Wire.Touch t=queue.poll(500,java.util.concurrent.TimeUnit.MILLISECONDS);
+                Wire.touch(session.out,id,t!=null?t:new Wire.Touch(Wire.KEEPALIVE,0));
+            }
+        }catch(IOException|InterruptedException e){
+            android.util.Log.i("TabLink","Touch output ended",e);
+        }
+    },"TabLink-touch");
+    writer.setDaemon(true);
+    writer.start();
  }
  void disconnect(){
     Direct old=socket;
@@ -597,6 +653,7 @@ public class Main extends Activity {
         DataInputStream in=s.in;
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
+        writeTouches(s,id);
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
         Surface target=surface;
@@ -687,7 +744,7 @@ public class Main extends Activity {
                     audioState="Phone is sending silence. Check game volume or playback capture restrictions.";
                     if(!silentNotice){
                         silentNotice=true;
-                        runOnUiThread(()->{if(socket==s)Toast.makeText(this,"Silent audio. Hold picture for status.",Toast.LENGTH_SHORT).show();});
+                        runOnUiThread(()->{if(socket==s)Toast.makeText(this,"Silent audio. Tap ⋮ for status.",Toast.LENGTH_SHORT).show();});
                     }
                 }
                 playback.offer(packet.data);
@@ -743,7 +800,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.8").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.11").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
