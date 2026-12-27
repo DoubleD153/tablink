@@ -47,6 +47,7 @@ public class Main extends Activity {
     }
  }
  void chooseApp(){
+    dexStopped=true;
     android.content.pm.PackageManager pm=getPackageManager();
     Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
     java.util.List<android.content.pm.ResolveInfo> apps=pm.queryIntentActivities(launcher,0);
@@ -61,6 +62,22 @@ public class Main extends Activity {
  }
  Button guard,dim;
  private CheckBox saver;
+ // One automatic start each time Shizuku becomes available; one automatic blackout per connection.
+ private boolean dexTried,dexStopped,blackedOnce;
+ void desktopStarted(){
+    if(blackedOnce||!resumed)return;
+    blackedOnce=true;
+    blackout(true);
+ }
+ private void autoDex(boolean live){
+    if(!live){dexTried=dexStopped=blackedOnce=false;return;}
+    boolean shizuku=rikka.shizuku.Shizuku.pingBinder();
+    if(!shizuku){dexTried=false;return;}
+    if(dexTried||dexStopped||!resumed||!Host.connected||assisted.busy()||assisted.usingGameDisplay())return;
+    if(!getPreferences(MODE_PRIVATE).getBoolean("autoDex",true))return;
+    dexTried=true;
+    assisted.desktop(Host.panel);
+ }
  private View black;
  /** Keeps the phone awake for the stream while its screen draws black at minimum brightness. */
  private void blackout(boolean on){
@@ -244,7 +261,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.12",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.13",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -267,6 +284,7 @@ public class Main extends Activity {
     box.addView(second);
     phoneControls=tablet?null:new PhoneControls(this,box);
     dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
+        dexStopped=false;
         if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
         else if(phoneControls!=null)phoneControls.openShizuku();
     });box.addView(dex);
@@ -283,7 +301,7 @@ public class Main extends Activity {
         if(assisted.usingGameDisplay()) {
             new AlertDialog.Builder(this).setTitle("Close tablet display?")
                     .setMessage("Save game progress first. This returns to the test picture.")
-                    .setPositiveButton("Close display",(d,w)->assisted.cancel())
+                    .setPositiveButton("Close display",(d,w)->{dexStopped=true;assisted.cancel();})
                     .setNegativeButton("Cancel",null).show();
         } else Host.home(!Host.panelVisible);
     });box.addView(home);
@@ -332,6 +350,11 @@ public class Main extends Activity {
         auto.setChecked(prefs.getBoolean("prepareShizuku",true));
         auto.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("prepareShizuku",on).apply());
         options.addView(auto);
+        CheckBox startDex=new CheckBox(this);
+        startDex.setText("Start DeX automatically and black out this screen");
+        startDex.setChecked(prefs.getBoolean("autoDex",true));
+        startDex.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("autoDex",on).apply());
+        options.addView(startDex);
         label(options,"Extended display size",15,0xffbed1df);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
         label(options,"Auto selects 1920 × 1200 on compatible tablets with Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
@@ -377,6 +400,7 @@ public class Main extends Activity {
     launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
     if(!live)blackout(false);
+    if(!tablet)autoDex(live);
     if(!tablet){
         dim.setVisibility(live?View.VISIBLE:View.GONE);
         saver.setVisibility(Host.active?View.GONE:View.VISIBLE);
@@ -842,7 +866,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.12").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.13").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

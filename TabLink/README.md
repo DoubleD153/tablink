@@ -1,4 +1,7 @@
-# TabLink USB 1.12
+# TabLink USB 1.13
+
+## Automatic DeX
+With Extend screen on and Shizuku running, DeX starts once the tablet connects and the phone screen blacks out (hold to wake). If Shizuku stops and comes back, DeX starts again. Turn this off under Settings.
 
 ## Battery
 On the phone, check Battery saver before connecting (30 fps, Balanced bitrate). Once connected, Black out phone screen keeps the stream running at minimum brightness; hold to wake. Lower the tablet brightness too.

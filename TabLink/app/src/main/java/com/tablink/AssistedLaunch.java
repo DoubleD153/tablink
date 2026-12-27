@@ -100,6 +100,8 @@ final class AssistedLaunch {
         } else pending.start();
     }
 
+    boolean busy() { return pending != null; }
+
     boolean usingGameDisplay() {
         return (session != null && session.ownFocus) || (pending != null && pending.ownFocus);
     }
@@ -168,7 +170,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.12 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.13 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -279,6 +281,7 @@ final class AssistedLaunch {
                 if (ownFocus) Host.touchSink = new TouchInjector(service, launchId, width, height);
                 if (desktop) {
                     Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet. Touch it to control.";
+                    activity.desktopStarted();
                     return;
                 }
                 Host.panelNote = ownFocus
