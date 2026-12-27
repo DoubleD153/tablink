@@ -28,6 +28,11 @@ public class StatsTest {
         one.submit(121,1000);
         one.output(121,26001000,false);
         assert one.summary().contains("26 ms p95");
+        assert VideoProfile.operatingRate(60)==60;
+        assert VideoProfile.operatingRate(89.9)==60;
+        assert VideoProfile.operatingRate(90)==90;
+        assert VideoProfile.operatingRate(240)==120;
+        assert VideoProfile.operatingRate(Double.NaN)==60;
         assert VideoProfile.decoderRank(true,true)>VideoProfile.decoderRank(true,false);
         assert VideoProfile.decoderRank(true,false)>VideoProfile.decoderRank(false,true);
         assert VideoProfile.decoderRank(false,true)>VideoProfile.decoderRank(false,false);

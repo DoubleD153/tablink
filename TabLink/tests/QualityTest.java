@@ -21,6 +21,12 @@ class QualityTest {
             assert profile.width == 1920 && profile.height == (native60 ? 1200 : 1080);
             assert profile.mbps == 28;
         }
+        VideoProfile game=new VideoProfile(VideoProfile.GAME,VideoProfile.TABLET,true,true);
+        VideoProfile wide=new VideoProfile(VideoProfile.GAME,VideoProfile.WIDE,true,true);
+        assert game.width==1600 && game.height==1000 && game.mbps==18;
+        assert wide.width==1280 && wide.height==720 && wide.mbps==18;
+        assert VideoProfile.DEFAULT==3 && VideoProfile.MBPS[4]==40;
+        assert VideoProfile.QUALITY.length==VideoProfile.MBPS.length;
         assert !VideoProfile.validRate(0) && !VideoProfile.validRate(100);
         for (int q = 0; q < VideoProfile.QUALITY.length; q++) {
             for (int shape = 0; shape < VideoProfile.SHAPE.length; shape++) {
@@ -38,6 +44,6 @@ class QualityTest {
                 }
             }
         }
-        System.out.println("Legacy and native handshakes and 60 video profile combinations passed");
+        System.out.println("Legacy and native handshakes and 72 video profile combinations passed");
     }
 }

@@ -1,6 +1,14 @@
-# TabLink USB 1.21
+# TabLink USB 1.22
 
 TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
+
+## Automatic video and audio
+DeX video starts independently of Android screen capture. Audio stays on the phone by default, including after updating from an earlier version. For tablet audio, tap Session settings → Enable audio on the phone and approve Android's recording and sharing prompts. To request audio every time, enable Ask to stream audio on connect.
+
+## Display and performance
+The stream is SDR. The tablet checks the active display for supported HDR types in Settings and Stream details. This is a capability check only.
+
+Try Game in the phone's picture quality list with Battery saver off. At 16:10 this sends 1600 × 1000 at 18 Mbps instead of 1920 × 1200. At 16:9 Game uses 1280 × 720. The previous presets are unchanged. For the first hardware decoder attempt, the tablet requests extra processing capacity at supported sizes and sends an additional runtime low latency hint. Video FPS stays at 60 or 30.
 
 ## Decoder latency
 The tablet prefers hardware AVC decoders that advertise low latency at the negotiated size and 60 fps. It requests low latency, uses decode order where supported for TabLink's no-B-frame stream, and falls back to the existing decoder setup if configuration fails. Compatibility mode keeps Android's standard decoder selection.

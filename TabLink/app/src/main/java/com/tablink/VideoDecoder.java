@@ -37,6 +37,15 @@ final class VideoDecoder {
         return best;
     }
 
+    // The operating rate is a decoder resource hint. It doesn't change stream FPS.
+    private static int operatingRate(MediaCodec codec,int width,int height) {
+        try {
+            MediaCodecInfo.VideoCapabilities video=codec.getCodecInfo()
+                    .getCapabilitiesForType(AVC).getVideoCapabilities();
+            return VideoProfile.operatingRate(video.getSupportedFrameRatesFor(width,height).getUpper());
+        } catch (RuntimeException unknown) { return 60; }
+    }
+
     static boolean native60() {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
@@ -114,7 +123,8 @@ final class VideoDecoder {
                     step = "options";
                     format.setInteger(MediaFormat.KEY_PRIORITY,0);
                     if (attempt <= 0) {
-                        format.setInteger(MediaFormat.KEY_OPERATING_RATE,60);
+                        format.setInteger(MediaFormat.KEY_OPERATING_RATE,
+                                attempt<0?operatingRate(codec,width,height):60);
                         String hint = "vendor.qti-ext-dec-low-latency.enable";
                         if(Build.VERSION.SDK_INT>=31) {
                             java.util.List<String> keys=codec.getSupportedVendorParameters();
@@ -141,6 +151,17 @@ final class VideoDecoder {
                 codec.configure(format,surface,null,0);
                 step = "start";
                 codec.start();
+                if(attempt<0 && Build.VERSION.SDK_INT>=30){
+                    // Some drivers expose low latency as a runtime parameter. Keep
+                    // configure-time settings if this optional update is rejected.
+                    try{
+                        android.os.Bundle hints=new android.os.Bundle();
+                        hints.putInt(MediaCodec.PARAMETER_KEY_LOW_LATENCY,1);
+                        codec.setParameters(hints);
+                    }catch(RuntimeException rejected){
+                        Log.i("TabLink","Runtime low latency request unavailable");
+                    }
+                }
                 stats.mode=software?"Software fallback":mode;
                 active = codec;
                 owner = session;

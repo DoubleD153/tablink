@@ -146,7 +146,27 @@ public class Main extends Activity {
     }
  }
 
+ private String displayRange(){
+    try{
+        Display display=getWindowManager().getDefaultDisplay();
+        int[] types=Build.VERSION.SDK_INT>=34?display.getMode().getSupportedHdrTypes():
+            display.getHdrCapabilities().getSupportedHdrTypes();
+        if(types.length==0)return "SDR · no HDR display mode reported";
+        java.util.ArrayList<String> names=new java.util.ArrayList<>();
+        for(int type:types){
+            switch(type){
+                case Display.HdrCapabilities.HDR_TYPE_HDR10:names.add("HDR10");break;
+                case Display.HdrCapabilities.HDR_TYPE_HLG:names.add("HLG");break;
+                case Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS:names.add("HDR10+");break;
+                case Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION:names.add("Dolby Vision");break;
+                default:names.add("HDR");
+            }
+        }
+        return "SDR stream · display supports "+android.text.TextUtils.join(", ",names);
+    }catch(RuntimeException e){return "SDR · display capability unavailable";}
+ }
  private void tabletDetails(){
+    String range=displayRange();
     SharedPreferences prefs=getPreferences(MODE_PRIVATE);
     boolean speaker=prefs.getBoolean("speaker",false);
     AlertDialog dialog=new AlertDialog.Builder(this).setTitle("USB stream")
@@ -165,7 +185,7 @@ public class Main extends Activity {
             String info=audioState;
             if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
                     && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
-            dialog.setMessage(streamInfo+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
+            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
                     +info+(output==null?"":"\n"+output.route()));
             ui.postDelayed(this,500);
         }
@@ -352,7 +372,8 @@ public class Main extends Activity {
     action(options,"‹  Back to TabLink",v->page(false));
     if(!tablet){
         section(options,"DEX");
-        audio=toggle("Stream game and media audio","audio",true);
+        audio=toggle("Ask to stream audio on connect","askAudioOnConnect",false);
+        label(options,"Off starts DeX immediately with phone audio. To send audio later, use Session settings → Enable audio and approve Android’s prompt.",13,0xffbed1df);
         toggle("Black out phone when DeX starts","dimOnDex",prefs.getBoolean("autoDex",true));
         toggle("Keep tablet active when phone locks","separateLock",false);
         label(options,"Anyone with the tablet can use it while the phone is locked. Audio may stop.",13,0xffa6c1ce);
@@ -370,10 +391,12 @@ public class Main extends Activity {
         refreshStartupStatus();
         section(options,"PICTURE");
         quality=preference(options,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
+        label(options,"Game reduces decode work at 1600 × 1000 on 16:10 or 1280 × 720 on 16:9. Leave Battery saver off for 60 fps.",13,0xffbed1df);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
         toggle("Battery saver · 30 fps, lower bitrate","saver",false);
     }else{
         section(options,"PICTURE");
+        label(options,displayRange(),13,0xffbed1df);
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
         toggle("Sharpen picture","sharp",false);
@@ -382,7 +405,7 @@ public class Main extends Activity {
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
-    section(options,"TABLINK   /   1.21");
+    section(options,"TABLINK   /   1.22");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -595,7 +618,8 @@ public class Main extends Activity {
     if(!resumed){ui.postDelayed(()->ready(a),250);return;}
     attempt=null;
     if(tablet){busy=false;monitor();return;}
-    Host.state=independent&&!sendAudio?"Starting extended display…":"Approve screen sharing on this phone.";updateAction();
+    Host.state=sendAudio?"Approve audio capture on this phone.":"Starting DeX…";updateAction();
+    if(!sendAudio){startLink(RESULT_OK,null);return;}
     if(sendAudio && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
         requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},7);
     else askShare();
@@ -613,7 +637,7 @@ public class Main extends Activity {
     }
     if(request!=7)return;
     sendAudio=results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
-    if(!sendAudio)audio.setChecked(false);
+    if(!sendAudio){audio.setChecked(false);getPreferences(MODE_PRIVATE).edit().putBoolean("askAudioOnConnect",false).apply();}
     if(!sendAudio)Toast.makeText(this,"Audio permission denied. Sharing video only.",Toast.LENGTH_LONG).show();
     askShare();
  }
@@ -627,7 +651,9 @@ public class Main extends Activity {
     if(c!=RESULT_OK||d==null){
         if(independent){
             sendAudio=false;
-            Toast.makeText(this,"Audio cancelled. You can enable it during play.",Toast.LENGTH_LONG).show();
+            audio.setChecked(false);
+            getPreferences(MODE_PRIVATE).edit().putBoolean("askAudioOnConnect",false).apply();
+            Toast.makeText(this,"Starting with phone audio. Enable audio in Session settings.",Toast.LENGTH_LONG).show();
             startLink(RESULT_OK,null);
         }else cancelAttempt("Screen sharing cancelled.");
         return;
@@ -690,7 +716,7 @@ public class Main extends Activity {
     gpu=null;encoded=16f/9f;
     shadowMode=savedShadow();
     filterOn=getPreferences(MODE_PRIVATE).getBoolean("sharp",false);
-    audioState="No audio packets yet. Check Send game and media audio on the phone.";
+    audioState="Phone audio by default. Use Session settings → Enable audio on the phone to share it.";
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     getWindow().getDecorView().setSystemUiVisibility(5894);
     FrameLayout frame=new FrameLayout(this);
@@ -980,7 +1006,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.21").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.22").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
