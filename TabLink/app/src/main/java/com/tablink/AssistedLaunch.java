@@ -16,11 +16,13 @@ final class AssistedLaunch {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Shizuku.UserServiceArgs args;
     private Attempt pending;
+    private Attempt session;
+    final PadRelay pad = new PadRelay();
 
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(14);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(15);
     }
 
     void offer(ComponentName target, int display) {
@@ -35,15 +37,18 @@ final class AssistedLaunch {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Use Shizuku", (dialog, which) -> {
                     if (Host.panel != display || pending != null) return;
+                    cancel();
                     pending = new Attempt(target, display);
                     pending.start();
                 }).show();
     }
 
     void cancel() {
-        if (pending == null) return;
-        Attempt old = pending;
+        pad.detach();
+        Attempt old = pending != null ? pending : session;
+        if (old == null) return;
         pending = null;
+        session = null;
         main.removeCallbacks(old.timeout);
         Shizuku.removeRequestPermissionResultListener(old);
         if (old.bound) {
@@ -60,6 +65,7 @@ final class AssistedLaunch {
         final int display;
         final Runnable timeout = () -> finish("Shizuku timed out. Check permission and retry.");
         boolean bound;
+        IPanelLauncher service;
 
         Attempt(ComponentName target, int display) {
             this.target = target;
@@ -69,7 +75,7 @@ final class AssistedLaunch {
         void start() {
             try {
                 if (!Shizuku.pingBinder()) {
-                    finish("Start Shizuku on the phone, then reopen TabLink 1.2 Test.");
+                    finish("Start Shizuku on the phone, then reopen TabLink 1.3 Test.");
                     return;
                 }
                 if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -87,7 +93,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.2 Test in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.3 Test in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -112,9 +118,10 @@ final class AssistedLaunch {
                 cancel();
                 return;
             }
+            service = IPanelLauncher.Stub.asInterface(binder);
             new Thread(() -> {
                 try {
-                    String result = IPanelLauncher.Stub.asInterface(binder).launch(
+                    String result = service.launch(
                             target.getPackageName(), target.getClassName(), display);
                     main.post(() -> finish(result));
                 } catch (Exception ex) {
@@ -124,17 +131,36 @@ final class AssistedLaunch {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
+            if (session == this) {
+                cancel();
+                Host.panelNote = "Shizuku disconnected. Launch the game again.";
+                return;
+            }
             finish("Shizuku disconnected.");
         }
 
         void finish(String error) {
             if (pending != this) return;
-            cancel();
-            if (activity.isFinishing() || activity.isDestroyed() || Host.panel != display) return;
+            if (activity.isFinishing() || activity.isDestroyed() || Host.panel != display) {
+                cancel();
+                return;
+            }
             if (error.isEmpty()) {
+                main.removeCallbacks(timeout);
+                Shizuku.removeRequestPermissionResultListener(this);
+                session = this;
+                pending = null;
                 Host.home(false);
-                Host.panelNote = "Launch requested on display " + display + ". Check the tablet.";
+                Host.panelNote = "Check the tablet, then tap Enable Xbox controller.";
+                try {
+                    int uid = activity.getPackageManager().getApplicationInfo(target.getPackageName(), 0).uid;
+                    pad.attach(service, display, uid);
+                } catch (PackageManager.NameNotFoundException ex) {
+                    Host.panelNote = "Cannot identify the game for controller input.";
+                    cancel();
+                }
             } else {
+                cancel();
                 Host.panelNote = "Shizuku • " + error;
                 new AlertDialog.Builder(activity).setTitle("Shizuku launch result")
                         .setMessage(error).setPositiveButton("OK", null).show();

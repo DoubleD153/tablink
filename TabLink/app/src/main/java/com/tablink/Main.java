@@ -4,7 +4,7 @@ public class Main extends Activity {
  volatile Direct socket;
  TextView status,overlay;
  boolean watching,busy;
- Button launch,testSound;
+ Button launch,testSound,controller;
  boolean independent,filterOn;
  CheckBox second;
  Button home,probe;
@@ -17,6 +17,7 @@ public class Main extends Activity {
  void launchOnPanel(Intent intent){
     int id=Host.panel;
     if(id<1||intent==null)return;
+    assisted.cancel();
     boolean restore=Host.panelVisible;
     try{
         if(!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS))
@@ -121,7 +122,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.2 TEST",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.3 TEST",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -145,6 +146,9 @@ public class Main extends Activity {
     probe=new Button(this);probe.setText("Test app launch");
     probe.setOnClickListener(v->launchOnPanel(new Intent(this,Welcome.class)));box.addView(probe);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
+    controller=new Button(this);
+    controller.setOnClickListener(v->assisted.pad.toggle());
+    box.addView(controller);
     testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
     if(!tablet){
         audio=new CheckBox(this);
@@ -217,6 +221,11 @@ public class Main extends Activity {
     int panel=Host.panel;
     launch.setVisibility(!tablet&&Host.active&&panel>0?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
+    if(assisted.pad.stale(panel))assisted.cancel();
+    if(Host.panelVisible)assisted.pad.stop();
+    controller.setVisibility(live&&assisted.pad.available()&&!Host.panelVisible?View.VISIBLE:View.GONE);
+    String padLabel=assisted.pad.enabled()?"Disable Xbox controller":"Enable Xbox controller";
+    if(!padLabel.contentEquals(controller.getText()))controller.setText(padLabel);
     second.setVisibility(tablet||Host.active?View.GONE:View.VISIBLE);
     second.setEnabled(!busy);
     home.setVisibility(live?View.VISIBLE:View.GONE);
@@ -225,7 +234,7 @@ public class Main extends Activity {
     if(!toggle.contentEquals(home.getText()))home.setText(toggle);
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
-        String line=Host.panelNote+"\nEncoded frames: "+Host.frameCount;
+        String line=Host.panelNote+assisted.pad.status()+"\nEncoded frames: "+Host.frameCount;
         if(!line.contentEquals(panelInfo.getText()))panelInfo.setText(line);
     }
     String text=Host.active?"Stop sharing":attempt!=null?"Cancel":busy?"Starting…":"Connect";
@@ -318,7 +327,15 @@ public class Main extends Activity {
     }
  };
  protected void onResume(){super.onResume();resumed=true;refresh.run();}
- protected void onPause(){resumed=false;ui.removeCallbacks(refresh);super.onPause();}
+ protected void onPause(){resumed=false;assisted.pad.stop();ui.removeCallbacks(refresh);super.onPause();}
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+    if(assisted!=null && assisted.pad.forward(event))return true;
+    return super.dispatchKeyEvent(event);
+ }
+ @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
+    if(assisted!=null && assisted.pad.forward(event))return true;
+    return super.dispatchGenericMotionEvent(event);
+ }
  protected void onDestroy(){assisted.cancel();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
@@ -534,7 +551,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.1").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.3 Test").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
