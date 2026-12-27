@@ -1,4 +1,7 @@
-# TabLink USB 1.11
+# TabLink USB 1.12
+
+## Battery
+On the phone, check Battery saver before connecting (30 fps, Balanced bitrate). Once connected, Black out phone screen keeps the stream running at minimum brightness; hold to wake. Lower the tablet brightness too.
 
 ## Updates
 The app checks GitHub releases at launch, and from Settings > Check for updates. This needs a public repository and the TABLINK_KEYSTORE_B64 Actions secret, so that every release is signed with the same key. Releases are published from main. Raise versionCode for each release.

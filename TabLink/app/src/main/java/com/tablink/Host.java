@@ -5,6 +5,7 @@ public class Host extends Service {
  GameGuard guard;
  volatile long captureSize;
  boolean independent;
+ private int fps=60;
  private Notification notification;
  private volatile Playback playback;
  private volatile int requestedRate;
@@ -182,6 +183,7 @@ public class Host extends Service {
  public int onStartCommand(Intent i,int f,int id){
     if(running||i==null)return START_NOT_STICKY;
     independent=i.getBooleanExtra("independent",false);
+    fps=i.getBooleanExtra("saver",false)?30:60;
     boolean audioEnabled=i.getBooleanExtra("audio",false);
     usbOnly=independent&&!audioEnabled;
     soundStatus="Audio off";videoSize="";videoRate=0;
@@ -221,13 +223,13 @@ public class Host extends Service {
         MediaFormat fmt=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         fmt.setInteger(MediaFormat.KEY_BIT_RATE,profile.mbps*1000000);
-        fmt.setInteger(MediaFormat.KEY_FRAME_RATE,60);
+        fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
         if(pass<2){
             fmt.setInteger(MediaFormat.KEY_LATENCY,1);
-            fmt.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,60f);
+            fmt.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,fps);
         }
         if(pass==0){
             fmt.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
@@ -338,7 +340,7 @@ public class Host extends Service {
             if(requestTone){
                 requestTone=false;testBlock=0;nextTone=SystemClock.elapsedRealtime();
             }
-            int n=encoder.dequeueOutputBuffer(info,sound==null && testBlock>=AudioProbe.BLOCKS?12000:3000);
+            int n=encoder.dequeueOutputBuffer(info,sound==null && testBlock>=AudioProbe.BLOCKS?50000:3000);
             if(n>=0){
                 byte[] data=null;
                 try{
