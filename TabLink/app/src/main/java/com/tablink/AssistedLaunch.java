@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(21);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(22);
     }
 
     void prepare() {
@@ -106,6 +106,9 @@ final class AssistedLaunch {
 
     void cancel() {
         pad.detach();
+        TouchSink touching = Host.touchSink;
+        Host.touchSink = null;
+        if (touching != null) new Thread(touching::cancel, "TouchCancel").start();
         Attempt old = pending != null ? pending : session;
         if (old == null) return;
         pending = null;
@@ -131,6 +134,7 @@ final class AssistedLaunch {
         boolean ownFocus;
         boolean switched;
         boolean desktop;
+        int width, height;
         int launchId;
         final Runnable timeout = () -> finish("Shizuku timed out. Check permission and retry.");
         boolean bound;
@@ -164,7 +168,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.9 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.10 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -223,6 +227,8 @@ final class AssistedLaunch {
                 finish(ex.toString());
                 return;
             }
+            width = metrics.widthPixels;
+            height = metrics.heightPixels;
             new Thread(() -> {
                 try {
                     if (ownFocus) {
@@ -270,8 +276,9 @@ final class AssistedLaunch {
                 session = this;
                 pending = null;
                 Host.home(false);
+                if (ownFocus) Host.touchSink = new TouchInjector(service, launchId, width, height);
                 if (desktop) {
-                    Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet.";
+                    Host.panelNote = "Tablet display " + launchId + " started. DeX should appear on the tablet. Touch it to control.";
                     return;
                 }
                 Host.panelNote = ownFocus

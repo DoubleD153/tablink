@@ -4,6 +4,11 @@ package com.tablink;
 // The SurfaceView fills the tablet before these center-pivot transforms.
 final class ScreenScale {
     static final int FULL=0, ZOOM=1, FIT=2;
+    /** Where a touch lands in the video frame, 0 to 1, given a centre-pivot scale. */
+    static float fraction(float touch,int view,float scale){
+        float f=(touch-view/2f)/(view*scale)+.5f;
+        return f<0?0:f>1?1:f;
+    }
     static float[] scales(int mode,int vw,int vh,int sw,int sh){
         return scales(mode,vw,vh,sw,sh,16f/9f);
     }

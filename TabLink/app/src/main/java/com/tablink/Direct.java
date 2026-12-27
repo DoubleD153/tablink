@@ -36,7 +36,7 @@ final class Direct implements Closeable {
         UsbManager manager=context.getSystemService(UsbManager.class);
         UsbAccessory[] attached=manager.getAccessoryList();
         if(attached!=null && attached.length>0 && accessory(manager)==null)
-            return "Another accessory is active. Reconnect the cable with TabLink 1.9 open on both screens.";
+            return "Another accessory is active. Reconnect the cable with TabLink 1.10 open on both screens.";
         for(UsbDevice device:manager.getDeviceList().values()){
             if(!aoa(device) && device.getVendorId()!=0x04e8)
                 return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or TabLink device.",
@@ -94,6 +94,8 @@ final class Direct implements Closeable {
     DataInputStream in;
     DataOutputStream out;
     volatile long last=SystemClock.elapsedRealtime();
+    // Once touch flows the other way, only the video direction may prove the link is alive.
+    volatile boolean readsAlive=true,writesAlive=true;
     boolean stalled(){
         return SystemClock.elapsedRealtime()-last>(paired?48000:95000);
     }
@@ -133,7 +135,8 @@ final class Direct implements Closeable {
                 if(closed)throw new IOException("USB closed");
                 int n=usb==null?input.read(b,off,Math.min(len,16384)):usb.bulkTransfer(rx,b,off,Math.min(len,16384),paired?45000:90000);
                 if(n<=0)throw new IOException("USB read timed out or disconnected");
-                last=SystemClock.elapsedRealtime();
+                if(closed)throw new IOException("USB closed");
+                if(readsAlive)last=SystemClock.elapsedRealtime();
                 return n;
             }
         },16384));
@@ -148,7 +151,7 @@ final class Direct implements Closeable {
                     else n=usb.bulkTransfer(tx,b,off,n,8000);
                     if(n<=0)throw new IOException("USB write failed");
                     off+=n;len-=n;
-                    last=SystemClock.elapsedRealtime();
+                    if(writesAlive)last=SystemClock.elapsedRealtime();
                 }
             }
         },16383));

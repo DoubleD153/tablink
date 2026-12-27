@@ -100,6 +100,32 @@ final class Wire {
         if(length>first)out.write(data,first,length-first);
         out.flush();
     }
+    // Tablet to phone, after the handshake. Coordinates are fractions of the video frame.
+    static final int INPUT=0x544c3a01, KEEPALIVE=-1, MAX_POINTERS=10;
+    static final class Touch {
+        final int action;
+        final int[] ids;
+        final float[] x,y;
+        Touch(int action,int count){this.action=action;ids=new int[count];x=new float[count];y=new float[count];}
+    }
+    static void touch(DataOutputStream out,long id,Touch t)throws IOException{
+        mark(out,INPUT,id);
+        out.writeInt(t.action);out.writeInt(t.ids.length);
+        for(int i=0;i<t.ids.length;i++){out.writeInt(t.ids[i]);out.writeFloat(t.x[i]);out.writeFloat(t.y[i]);}
+        out.flush();
+    }
+    static Touch readTouch(DataInputStream in,long id)throws IOException{
+        find(in,INPUT,id);
+        int action=in.readInt(),count=in.readInt();
+        if(count<0||count>MAX_POINTERS)throw new IOException("Invalid touch packet");
+        Touch t=new Touch(action,count);
+        for(int i=0;i<count;i++){
+            t.ids[i]=in.readInt();t.x[i]=in.readFloat();t.y[i]=in.readFloat();
+            if(t.ids[i]<0||t.ids[i]>31||!(t.x[i]>=0&&t.x[i]<=1)||!(t.y[i]>=0&&t.y[i]<=1))
+                throw new IOException("Invalid touch point");
+        }
+        return t;
+    }
     final int flags,length;
     final long pts;
     final byte[] data;

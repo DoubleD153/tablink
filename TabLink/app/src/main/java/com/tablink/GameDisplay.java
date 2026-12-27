@@ -12,7 +12,9 @@ final class GameDisplay {
     private Object manager;
     private Object token;
     private Method release;
+    private int displayId = -1;
     boolean active() { return token != null; }
+    boolean is(int id) { return token != null && displayId == id; }
 
     int open(Surface output, int width, int height, int density, boolean desktop) throws Exception {
         if (token != null) throw new IllegalStateException("Game display already active");
@@ -43,6 +45,7 @@ final class GameDisplay {
         int id = (int) create.invoke(manager, spec, lifecycle, null, "com.android.shell");
         if (id <= 0) throw new IllegalStateException("Android refused the game display");
         token = lifecycle;
+        displayId = id;
         return id;
     }
 
