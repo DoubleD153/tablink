@@ -226,7 +226,7 @@ public class Host extends Service {
  }
  private void startEncoder(VideoProfile profile)throws IOException{
     status("Configuring encoder "+profile.width+" × "+profile.height);
-    for(int pass=0;pass<3;pass++){
+    for(int pass=0;pass<4;pass++){
         MediaFormat fmt=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         fmt.setInteger(MediaFormat.KEY_BIT_RATE,profile.mbps*1000000);
@@ -234,11 +234,17 @@ public class Host extends Service {
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
         fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
-        if(pass<2){
+        // Tag the AVC stream at the source. Use the original encoder options on rejection.
+        if(pass==0){
+            fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD,MediaFormat.COLOR_STANDARD_BT709);
+            fmt.setInteger(MediaFormat.KEY_COLOR_TRANSFER,MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+            fmt.setInteger(MediaFormat.KEY_COLOR_RANGE,MediaFormat.COLOR_RANGE_LIMITED);
+        }
+        if(pass<3){
             fmt.setInteger(MediaFormat.KEY_LATENCY,1);
             fmt.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,fps);
         }
-        if(pass==0){
+        if(pass<=1){
             fmt.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
             fmt.setInteger(MediaFormat.KEY_BITRATE_MODE,MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         }
@@ -252,7 +258,7 @@ public class Host extends Service {
             if(encoder!=null)cleanup(encoder::release);
             if(surface!=null)cleanup(surface::release);
             encoder=null;surface=null;
-            if(pass==2)throw error;
+            if(pass==3)throw error;
         }
     }
  }

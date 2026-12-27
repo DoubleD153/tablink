@@ -79,6 +79,13 @@ final class VideoDecoder {
                 codec = name == null ? MediaCodec.createDecoderByType(AVC) : MediaCodec.createByCodecName(name);
                 name = codec.getName();
                 MediaFormat format = MediaFormat.createVideoFormat(AVC,width,height);
+                // Fallback hints for decoders which don't pick up the AVC VUI.
+                // Never expand levels again in the shader. SurfaceTexture supplies RGB.
+                if (attempt == 0 && !conservative) {
+                    format.setInteger(MediaFormat.KEY_COLOR_STANDARD,MediaFormat.COLOR_STANDARD_BT709);
+                    format.setInteger(MediaFormat.KEY_COLOR_TRANSFER,MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+                    format.setInteger(MediaFormat.KEY_COLOR_RANGE,MediaFormat.COLOR_RANGE_LIMITED);
+                }
                 if (attempt < 2 && !conservative) {
                     step = "options";
                     format.setInteger(MediaFormat.KEY_PRIORITY,0);

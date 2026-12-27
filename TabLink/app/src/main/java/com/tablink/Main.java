@@ -183,6 +183,48 @@ public class Main extends Activity {
  private volatile long lastAudioPacket;
  private volatile String videoStats="";
 
+ private volatile int shadowMode;
+ private int savedShadow(){
+    int saved=getPreferences(MODE_PRIVATE).getInt("shadows",1);
+    return saved>=0&&saved<Upscale.MODES.length?saved:1;
+ }
+ private void shadowControls(){
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    boolean live=gpu!=null;
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Shadow detail")
+        .setSingleChoiceItems(Upscale.MODES,savedShadow(),(d,index)->{
+            prefs.edit().putInt("shadows",index).apply();
+            shadowMode=index;
+            if(gpu!=null)gpu.shadows(index);
+        })
+        .setPositiveButton("Done",null).create();
+    LinearLayout strip=new LinearLayout(this);
+    strip.setOrientation(LinearLayout.VERTICAL);
+    strip.setPadding(dp(20),0,dp(20),0);
+    if(live){
+        label(strip,"Tablet reference • black to dark gray",13,0xffbed1df);
+        LinearLayout steps=new LinearLayout(this);
+        for(int value:new int[]{0,6,12,18,24,32,44}){
+            View tile=new View(this);
+            tile.setBackgroundColor(android.graphics.Color.rgb(value,value,value));
+            steps.addView(tile,new LinearLayout.LayoutParams(0,dp(24),1));
+        }
+        strip.addView(steps);
+    }else{
+        label(strip,prefs.getBoolean("safeDecoder",false)?
+            "Compatibility mode skips this filter. Turn it off and reconnect.":
+            "Direct display active. Reconnect to apply shadow cleanup.",14,0xffbed1df);
+    }
+    dialog.setView(strip);
+    dialog.show();
+    Window win=dialog.getWindow();
+    if(win!=null){
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        win.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        win.setLayout(Math.min(dp(340),getResources().getDisplayMetrics().widthPixels),-2);
+    }
+ }
+
  private void tabletDetails(){
     SharedPreferences prefs=getPreferences(MODE_PRIVATE);
     boolean speaker=prefs.getBoolean("speaker",false);
@@ -202,7 +244,7 @@ public class Main extends Activity {
             String info=audioState;
             if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
                     && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
-            dialog.setMessage(streamInfo+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
+            dialog.setMessage(streamInfo+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
                     +info+(output==null?"":"\n"+output.route()));
             ui.postDelayed(this,500);
         }
@@ -304,7 +346,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.16",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.17",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -417,6 +459,9 @@ public class Main extends Activity {
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
         label(options,"Auto selects 1920 × 1200 on compatible tablets with Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
     }else{
+        label(options,"Shadow detail • reduce grain in dark areas",15,0xffbed1df);
+        preference(options,"shadows",Upscale.MODES,1);
+        label(options,"Off with sharpening disabled uses direct display for the lowest latency. Compatibility mode skips shadow cleanup.",13,0xffbed1df);
         CheckBox compatible=new CheckBox(this);
         compatible.setText("Compatibility mode • standard decoder, 1080p with Auto");
         compatible.setChecked(prefs.getBoolean("safeDecoder",false));
@@ -427,7 +472,7 @@ public class Main extends Activity {
         speaker.setChecked(prefs.getBoolean("speaker",false));
         speaker.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("speaker",on).apply());
         options.addView(speaker);
-        label(options,"Touches control DeX or the game display. Tap ⋮ for picture size and stream details. Press Back to disconnect.",15,0xffbed1df);
+        label(options,"Touches control DeX or the game display. Tap ⋮ to adjust shadows, size and stream details. Press Back to disconnect.",15,0xffbed1df);
     }
     Button swap=new Button(this);swap.setAllCaps(false);swap.setText(tablet?"Use as phone":"Use as tablet");
     swap.setOnClickListener(v->{
@@ -687,6 +732,7 @@ public class Main extends Activity {
     videoStats="";
     streamInfo="Connecting…";
     gpu=null;encoded=16f/9f;
+    shadowMode=savedShadow();
     filterOn=getPreferences(MODE_PRIVATE).getBoolean("sharp",false);
     audioState="No audio packets yet. Check Send game and media audio on the phone.";
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -707,13 +753,14 @@ public class Main extends Activity {
     overlay.setOnTouchListener((v,event)->{sendTouch(v,event);return true;});
     Button more=new Button(this);
     more.setText("⋮");more.setTextSize(20);more.setAlpha(.45f);
-    more.setContentDescription("Picture size, details and disconnect");
+    more.setContentDescription("Picture size, shadow detail, stream details and disconnect");
     FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.END);
     frame.addView(more,corner);
     more.setOnClickListener(v->new AlertDialog.Builder(this)
-        .setItems(new String[]{"Picture size","Stream details","Disconnect"},(d,which)->{
-            if(which==1){tabletDetails();return;}
-            if(which==2){leave();return;}
+        .setItems(new String[]{"Picture size","Shadow detail","Stream details","Disconnect"},(d,which)->{
+            if(which==1){shadowControls();return;}
+            if(which==2){tabletDetails();return;}
+            if(which==3){leave();return;}
         mode=(mode+1)%modes.length;
         resizeVideo();
         getPreferences(MODE_PRIVATE).edit().putInt("scale",mode).apply();
@@ -827,9 +874,13 @@ public class Main extends Activity {
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
         Surface target=surface;
-        if(filterOn){
-            filter=new Upscale();
-            filter.failed=()->{failure.set(new IOException("GPU output failed. Turn off GPU upscale and reconnect."));s.close();};
+        if(!conservative && (filterOn || shadowMode!=0)){
+            filter=new Upscale(filterOn,shadowMode);
+            filter.failed=()->{
+                if(socket!=s)return;
+                prefs.edit().putInt("shadows",0).putBoolean("sharp",false).apply();
+                failure.set(new IOException("GPU output failed. Reconnect to use direct display."));s.close();
+            };
             try{target=filter.start(surface,w,h);}
             catch(Exception e){
                 filter.close();filter=null;
@@ -838,7 +889,7 @@ public class Main extends Activity {
         }
         final Upscale selected=filter;
         runOnUiThread(()->{
-            if(socket==s){encoded=(float)w/h;sourceW=w;sourceH=h;gpu=selected;resizeVideo();}
+            if(socket==s){encoded=(float)w/h;sourceW=w;sourceH=h;gpu=selected;if(gpu!=null)gpu.shadows(shadowMode);resizeVideo();}
         });
         MediaCodec decoder;
         try{
@@ -970,7 +1021,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.16").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.17").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

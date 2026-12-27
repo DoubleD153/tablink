@@ -1,4 +1,9 @@
-# TabLink USB 1.16
+# TabLink USB 1.17
+
+## Changes in 1.17
+On the tablet, tap ⋮ → Shadow detail during playback. Natural (default) gently smooths grain in dark regions. Deep darkens them further. Compare with Off on the same scene. The grayscale reference is drawn by the tablet outside the video, so its first block shows the darkest black your screen can display. For the lowest latency select Off, disable GPU sharpening and reconnect. Compatibility mode skips both GPU filters.
+
+The phone requests BT.709 limited-range SDR for AVC, with automatic fallback to the previous configuration. Bright scenes keep their original levels. No previous video frames are blended.
 
 ## Changes in 1.16
 With an automation key, USB setup and Shizuku startup run together. TabLink checks for a live service for 30 seconds and retries once after 12 seconds when foregrounded. If startup fails, tap Shizuku → Retry or Open. The external manager is still required. The thedjchi fork needs its background start permission and a successful manual start using Wireless debugging.
