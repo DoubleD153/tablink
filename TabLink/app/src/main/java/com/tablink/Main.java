@@ -69,6 +69,22 @@ public class Main extends Activity {
     blackedOnce=true;
     blackout(true);
  }
+ // One automatic connection per plug-in, so Stop and Cancel are respected.
+ private boolean autoConnected;
+ private void autoConnect(){
+    android.hardware.usb.UsbManager usb=getSystemService(android.hardware.usb.UsbManager.class);
+    boolean plugged=Direct.accessory(usb)!=null;
+    for(android.hardware.usb.UsbDevice device:usb.getDeviceList().values())
+        plugged|=Direct.aoa(device)||device.getVendorId()==0x04e8;
+    // The accessory switch drops the device for a moment. That is not a new plug-in.
+    if(!plugged){
+        if(!busy&&!Host.active&&attempt==null)autoConnected=false;
+        return;
+    }
+    if(autoConnected||!resumed||busy||watching||Host.active||attempt!=null||preparingLauncher)return;
+    autoConnected=true;
+    begin();
+ }
  private void autoDex(boolean live){
     if(!live){dexTried=dexStopped=blackedOnce=false;return;}
     boolean shizuku=rikka.shizuku.Shizuku.pingBinder();
@@ -261,7 +277,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.13",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.14",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -401,6 +417,7 @@ public class Main extends Activity {
     boolean live=!tablet&&Host.active&&panel>0;
     if(!live)blackout(false);
     if(!tablet)autoDex(live);
+    if(Host.active)autoConnected=true;
     if(!tablet){
         dim.setVisibility(live?View.VISIBLE:View.GONE);
         saver.setVisibility(Host.active?View.GONE:View.VISIBLE);
@@ -551,7 +568,7 @@ public class Main extends Activity {
  final Handler ui=new Handler(Looper.getMainLooper());
  final Runnable refresh=new Runnable(){
     public void run(){
-        if(!watching)updateAction();
+        if(!watching){autoConnect();updateAction();}
         if(!watching && !Host.state.contentEquals(status.getText()))status.setText(Host.state);
         Direct current=socket;
         if(watching && current!=null && current.stalled()){
@@ -866,7 +883,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.13").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.14").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
