@@ -4,11 +4,11 @@ android {
     compileSdk 35
     buildFeatures { aidl true }
     defaultConfig {
-        applicationId 'com.tablink.direct.gamedisplay'
+        applicationId 'com.tablink.direct.sharp'
         minSdk 29
         targetSdk 34
-        versionCode 17
-        versionName '1.5-test'
+        versionCode 18
+        versionName '1.6'
     }
 }
 dependencies {

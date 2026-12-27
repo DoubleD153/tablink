@@ -1,0 +1,43 @@
+package com.tablink;
+
+import java.io.*;
+
+class QualityTest {
+    static DataInputStream input(ByteArrayOutputStream data) {
+        return new DataInputStream(new ByteArrayInputStream(data.toByteArray()));
+    }
+
+    public static void main(String[] args) throws Exception {
+        long id = Wire.AUDIO_PEER | 0xaabbccddL;
+        for (boolean native60 : new boolean[]{false, true}) {
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(data);
+            out.writeInt(123);
+            Wire.hello(out, id, native60);
+            assert Wire.find(input(data), Wire.HELLO, 0) == id;
+            Wire.Receiver peer = Wire.receiver(input(data));
+            assert peer.id == id && peer.native60 == native60 && Wire.supportsAudio(peer.id);
+            VideoProfile profile = new VideoProfile(VideoProfile.DEFAULT, VideoProfile.AUTO, true, native60);
+            assert profile.width == 1920 && profile.height == (native60 ? 1200 : 1080);
+            assert profile.mbps == 28;
+        }
+        assert !VideoProfile.validRate(0) && !VideoProfile.validRate(100);
+        for (int q = 0; q < VideoProfile.QUALITY.length; q++) {
+            for (int shape = 0; shape < VideoProfile.SHAPE.length; shape++) {
+                for (boolean extend : new boolean[]{false, true}) {
+                    for (boolean native60 : new boolean[]{false, true}) {
+                        VideoProfile p = new VideoProfile(q,shape,extend,native60);
+                        assert VideoProfile.validRate(p.mbps);
+                        if (!extend || shape == VideoProfile.WIDE) assert p.width*9 == p.height*16;
+                        if (extend && shape == VideoProfile.TABLET) assert p.width*10 == p.height*16;
+                        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                        Wire.header(new DataOutputStream(bytes),id,p.width,p.height);
+                        int[] received = Wire.readHeader(input(bytes), id);
+                        assert received[0] == p.width && received[1] == p.height;
+                    }
+                }
+            }
+        }
+        System.out.println("Legacy and native handshakes and 60 video profile combinations passed");
+    }
+}

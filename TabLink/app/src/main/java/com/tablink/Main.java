@@ -8,7 +8,7 @@ public class Main extends Activity {
  boolean independent,filterOn;
  CheckBox second;
  Button home,probe;
- CheckBox nativeShape;
+ Spinner shape;
  TextView panelInfo;
  Upscale gpu;
  float encoded=16f/9f;
@@ -81,7 +81,98 @@ public class Main extends Activity {
     }catch(RuntimeException e){Toast.makeText(this,"Add Game Guard from Quick Settings or use the timer.",Toast.LENGTH_LONG).show();}
  }
  boolean sendAudio;
- int width=1920,height=1080,bitrate=8000000;
+ private PhoneControls phoneControls;
+ private int audioPanel;
+ private int selectedQuality,selectedShape;
+ private Button settings;
+ private volatile String streamInfo="";
+ private volatile SoundPipe speakerOutput;
+ private volatile long lastAudioPacket;
+ private volatile String videoStats="";
+
+ private void tabletDetails(){
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    boolean speaker=prefs.getBoolean("speaker",false);
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("USB stream")
+            .setMessage("Checking stream…")
+            .setPositiveButton("Done",null)
+            .setNeutralButton(speaker?"Use system output":"Use tablet speakers",(d,w)->{
+                prefs.edit().putBoolean("speaker",!speaker).apply();
+                SoundPipe output=speakerOutput;
+                if(output!=null)output.preferSpeaker(!speaker);
+            }).show();
+    Runnable refreshDetails=new Runnable(){
+        public void run(){
+            if(!dialog.isShowing())return;
+            if(!watching){dialog.dismiss();return;}
+            SoundPipe output=speakerOutput;
+            String info=audioState;
+            if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
+                    && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
+            dialog.setMessage(streamInfo+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
+                    +info+(output==null?"":"\n"+output.route()));
+            ui.postDelayed(this,500);
+        }
+    };
+    refreshDetails.run();
+ }
+
+ void rememberGame(ComponentName target){
+    getPreferences(MODE_PRIVATE).edit().putString("lastGame",target.flattenToString()).apply();
+    if(phoneControls!=null)phoneControls.loadGame();
+ }
+
+ private Spinner preference(LinearLayout box,String key,String[] values,int initial){
+    SharedPreferences prefs=getPreferences(MODE_PRIVATE);
+    Spinner spinner=new Spinner(this);
+    spinner.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,values));
+    int saved=prefs.getInt(key,initial);
+    spinner.setSelection(saved>=0 && saved<values.length?saved:initial);
+    spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+        public void onItemSelected(AdapterView<?> parent,View view,int index,long id){
+            prefs.edit().putInt(key,index).apply();
+        }
+        public void onNothingSelected(AdapterView<?> parent){}
+    });
+    box.addView(spinner,new LinearLayout.LayoutParams(-1,dp(48)));
+    return spinner;
+ }
+
+ void requestLiveAudio(){
+    if(!Host.connected)return;
+    audioPanel=Host.panel;
+    if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},8);
+        return;
+    }
+    approveAudio();
+ }
+
+ private void approveAudio(){
+    if(!Host.connected||Host.panel!=audioPanel)return;
+    if(audioPanel>0)startActivityForResult(capturePrompt(true),2);
+    else Host.enableAudio(audioPanel,RESULT_OK,null);
+ }
+
+ private Intent capturePrompt(boolean forExtendedAudio){
+    MediaProjectionManager manager=getSystemService(MediaProjectionManager.class);
+    if(forExtendedAudio && Build.VERSION.SDK_INT>=34)
+        return manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay());
+    return manager.createScreenCaptureIntent();
+ }
+
+ private boolean nativeDecoder(MediaCodec decoder){
+    try{
+        MediaCodecInfo info=decoder.getCodecInfo();
+        android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+        int w=Math.max(metrics.widthPixels,metrics.heightPixels);
+        int h=Math.min(metrics.widthPixels,metrics.heightPixels);
+        return w>=1920 && h>=1200 && Math.abs((float)w/h-1.6f)<0.03f
+                && info.isHardwareAccelerated() && info.getCapabilitiesForType("video/avc")
+                .getVideoCapabilities().areSizeAndRateSupported(1920,1200,60);
+    }catch(RuntimeException unavailable){return false;}
+ }
  int mode,sourceW=16,sourceH=9;
  SurfaceView video;
  final String[] modes={"Full • stretch to screen","Zoom • crop edges","Fit • entire picture"};
@@ -122,7 +213,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.5 TEST",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.6",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -139,9 +230,19 @@ public class Main extends Activity {
     panelInfo=label(box,"",15,0xff74e2c8);
     second=new CheckBox(this);
     second.setText("Extend screen");
-    second.setChecked(!tablet&&prefs.getBoolean("extend11",false));
+    second.setChecked(!tablet&&prefs.getBoolean("extend11",true));
     second.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("extend11",on).apply());
     box.addView(second);
+    phoneControls=tablet?null:new PhoneControls(this,box);
+    launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
+    focusGame=new Button(this);
+    focusGame.setText("Focus game • Xbox controller");
+    focusGame.setOnClickListener(v->assisted.pad.focusGame());
+    box.addView(focusGame);
+    controller=new Button(this);
+    controller.setOnClickListener(v->assisted.pad.toggle());
+    box.addView(controller);
+    testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
     home=new Button(this);home.setOnClickListener(v->{
         if(assisted.usingGameDisplay()) {
             new AlertDialog.Builder(this).setTitle("Close game display?")
@@ -152,21 +253,13 @@ public class Main extends Activity {
     });box.addView(home);
     probe=new Button(this);probe.setText("Test app launch");
     probe.setOnClickListener(v->launchOnPanel(new Intent(this,Welcome.class)));box.addView(probe);
-    launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
-    focusGame=new Button(this);
-    focusGame.setText("Focus game • Xbox controller");
-    focusGame.setOnClickListener(v->assisted.pad.focusGame());
-    box.addView(focusGame);
-    controller=new Button(this);
-    controller.setOnClickListener(v->assisted.pad.toggle());
-    box.addView(controller);
-    testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
     if(!tablet){
         audio=new CheckBox(this);
         audio.setText("Send game and media audio");
-        audio.setChecked(prefs.getBoolean("audio",false));
+        audio.setChecked(prefs.getBoolean("audio",true));
         audio.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("audio",on).apply());
         box.addView(audio);
+        quality=preference(box,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
         guard=new Button(this);
         guard.setAllCaps(false);
         guard.setOnClickListener(v->{
@@ -181,7 +274,7 @@ public class Main extends Activity {
         sharp.setOnCheckedChangeListener((b,on)->prefs.edit().putBoolean("sharp",on).apply());
         box.addView(sharp);
     }
-    Button settings=new Button(this,null,android.R.attr.borderlessButtonStyle);
+    settings=new Button(this,null,android.R.attr.borderlessButtonStyle);
     settings.setText("Settings");settings.setAllCaps(false);box.addView(settings);
     options=new LinearLayout(this);options.setOrientation(LinearLayout.VERTICAL);box.addView(options);
     options.setVisibility(View.GONE);
@@ -189,21 +282,9 @@ public class Main extends Activity {
         if(!busy&&!Host.active)options.setVisibility(options.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
     });
     if(!tablet){
-        nativeShape=new CheckBox(this);
-        nativeShape.setText("Extend at 16:10 • experimental");
-        nativeShape.setChecked(prefs.getBoolean("nativeShape",false));
-        nativeShape.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("nativeShape",on).apply());
-        options.addView(nativeShape);
-        label(options,"Extend uses standard HD by default. Try 16:10 after confirming the test picture.",14,0xffbed1df);
-        label(options,"Video quality",15,0xffbed1df);
-        quality=new Spinner(this);
-        quality.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Balanced • 8 Mbps","Fast • 4 Mbps","Detail • 18 Mbps"}));
-        quality.setSelection(prefs.getInt("quality",1));
-        quality.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-            public void onItemSelected(AdapterView<?> a,View v,int pos,long id){prefs.edit().putInt("quality",pos).apply();}
-            public void onNothingSelected(AdapterView<?> a){}
-        });
-        options.addView(quality);
+        label(options,"Extended display size",15,0xffbed1df);
+        shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
+        label(options,"Auto selects 1920 × 1200 with a compatible 1.6 tablet and Sharp or Maximum. Select 16:9 for 1080p.",14,0xffbed1df);
     }else{
         CheckBox speaker=new CheckBox(this);
         speaker.setText("Prefer tablet speakers over headphones");
@@ -223,16 +304,21 @@ public class Main extends Activity {
  void updateAction(){
     if(!tablet){
         audio.setEnabled(!Host.active&&!busy);
+        audio.setVisibility(Host.active?View.GONE:View.VISIBLE);
+        quality.setVisibility(Host.active?View.GONE:View.VISIBLE);
+        quality.setEnabled(!busy);
         guard.setVisibility(second.isChecked()||Host.panel>=0?View.GONE:View.VISIBLE);
         guard.setEnabled(!busy);
         String label=GameGuard.pending()?"Cancel Game Guard timer":GameGuard.enabled()?"Exit Game Guard":"Game Guard";
         if(!label.contentEquals(guard.getText()))guard.setText(label);
     }
+    settings.setVisibility(Host.active||busy?View.GONE:View.VISIBLE);
     testSound.setVisibility(!tablet&&Host.connected?View.VISIBLE:View.GONE);
     int panel=Host.panel;
     boolean gaming=assisted.usingGameDisplay();
     launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
+    if(phoneControls!=null)phoneControls.refresh(live,gaming);
     if(assisted.pad.stale(panel))assisted.cancel();
     if(Host.panelVisible)assisted.pad.stop();
     controller.setVisibility(live&&assisted.pad.available()&&!Host.panelVisible?View.VISIBLE:View.GONE);
@@ -261,14 +347,9 @@ public class Main extends Activity {
  void begin(){
     options.setVisibility(View.GONE);
     if(!tablet){
-        int choice=quality.getSelectedItemPosition();boolean hd=choice!=1;
-        width=hd?1920:1280;height=hd?1080:720;bitrate=choice==2?14000000:hd?8000000:4000000;
+        selectedQuality=quality.getSelectedItemPosition();
+        selectedShape=shape.getSelectedItemPosition();
         independent=second.isChecked();
-        if(choice==2)bitrate=18000000;
-        if(independent&&nativeShape.isChecked()){
-            width=choice==1?1280:choice==2?1920:1600;
-            height=choice==1?800:choice==2?1200:1000;
-        }
         sendAudio=audio.isChecked();
     }
     busy=true;
@@ -306,25 +387,45 @@ public class Main extends Activity {
  }
  void askShare(){
     if(independent&&!sendAudio){startLink(RESULT_OK,null);return;}
-    startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),1);
+    startActivityForResult(capturePrompt(independent),1);
  }
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
     super.onRequestPermissionsResult(request,permissions,results);
+    if(request==8){
+        if(results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)approveAudio();
+        else Toast.makeText(this,"Recording permission is needed for game audio.",Toast.LENGTH_LONG).show();
+        return;
+    }
     if(request!=7)return;
     sendAudio=results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
     if(!sendAudio)audio.setChecked(false);
     if(!sendAudio)Toast.makeText(this,"Audio permission denied. Sharing video only.",Toast.LENGTH_LONG).show();
     askShare();
  }
- protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r!=1)return;
-    if(c!=RESULT_OK||d==null){cancelAttempt("Screen sharing cancelled.");return;}
+ protected void onActivityResult(int r,int c,Intent d){
+    super.onActivityResult(r,c,d);
+    if(r==2){
+        if(c==RESULT_OK && d!=null)Host.enableAudio(audioPanel,c,d);
+        return;
+    }
+    if(r!=1)return;
+    if(c!=RESULT_OK||d==null){
+        if(independent){
+            sendAudio=false;
+            Toast.makeText(this,"Audio cancelled. You can enable it during play.",Toast.LENGTH_LONG).show();
+            startLink(RESULT_OK,null);
+        }else cancelAttempt("Screen sharing cancelled.");
+        return;
+    }
     startLink(c,d);
  }
  void startLink(int c,Intent d){
     busy=false;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     Host.state="Starting USB…";
-    Intent service=new Intent(this,Host.class).putExtra("result",c).putExtra("w",width).putExtra("h",height).putExtra("b",bitrate).putExtra("audio",sendAudio).putExtra("independent",independent);
+    Intent service=new Intent(this,Host.class).putExtra("result",c)
+            .putExtra("quality",selectedQuality).putExtra("shape",selectedShape)
+            .putExtra("audio",sendAudio).putExtra("independent",independent);
     if(d!=null)service.putExtra("data",d);
     try{startForegroundService(service);}catch(RuntimeException e){cancelAttempt("Could not start USB service • "+e);}
  }
@@ -353,6 +454,10 @@ public class Main extends Activity {
  protected void onDestroy(){assisted.cancel();attempt=null;disconnect();super.onDestroy();}
  void monitor(){
     watching=true;
+    lastAudioPacket=0;
+    speakerOutput=null;
+    videoStats="";
+    streamInfo="Connecting…";
     gpu=null;encoded=16f/9f;
     filterOn=getPreferences(MODE_PRIVATE).getBoolean("sharp",false);
     audioState="No audio packets yet. Check Send game and media audio on the phone.";
@@ -379,7 +484,7 @@ public class Main extends Activity {
         Toast.makeText(this,modes[mode],Toast.LENGTH_SHORT).show();
     });
     overlay.setOnLongClickListener(v->{
-        Toast.makeText(this,stats.summary()+"\n"+audioState,Toast.LENGTH_LONG).show();return true;
+        tabletDetails();return true;
     });
     view.getHolder().addCallback(new SurfaceHolder.Callback(){
         private Direct owned;
@@ -433,14 +538,16 @@ public class Main extends Activity {
         s.ready(true);
         stage="Waiting for phone header";
         long id=Wire.AUDIO_PEER | (new java.security.SecureRandom().nextLong() & 0xffffffffffL) | 1L;
-        Wire.hello(s.out,id);
+        decoder=MediaCodec.createDecoderByType("video/avc");
+        Wire.hello(s.out,id,nativeDecoder(decoder));
         DataInputStream in=s.in;
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
         stage="Decoder setup";
-        decoder=MediaCodec.createDecoderByType("video/avc");
+        streamInfo=w+" × "+h+" • H.264";
         MediaFormat format=MediaFormat.createVideoFormat("video/avc",w,h);
         format.setInteger(MediaFormat.KEY_PRIORITY,0);
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,Math.max(1024*1024,w*h));
         if(Build.VERSION.SDK_INT>=30 && decoder.getCodecInfo().getCapabilitiesForType("video/avc")
              .isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency))
             format.setInteger(MediaFormat.KEY_LOW_LATENCY,1);
@@ -493,6 +600,8 @@ public class Main extends Activity {
         Wire.Scratch storage=new Wire.Scratch();
         String panelStatus="";
         boolean received=false;long lastSound=0,firstAudio=0;boolean silentNotice=false;
+        long sampleStart=SystemClock.elapsedRealtime(),videoBytes=0;
+        int pictures=0;
         long start=SystemClock.elapsedRealtime();
         while(socket==s){
             stage=received?"Reading video":"Waiting for first video packet";
@@ -509,8 +618,11 @@ public class Main extends Activity {
                         if(socket==s){audioState=error;Toast.makeText(this,error,Toast.LENGTH_LONG).show();}
                     }));
                     playback.play(getApplicationContext(),getPreferences(MODE_PRIVATE).getBoolean("speaker",false));
+                    speakerOutput=playback;
                 }
+                if(playback.stopped())continue;
                 long now=SystemClock.elapsedRealtime();
+                lastAudioPacket=now;
                 if(firstAudio==0)firstAudio=now;
                 if(packet.pts==1)audioState="USB sound check received. Check tablet media volume.";
                 else if(AudioProbe.audible(packet.data)){
@@ -528,6 +640,7 @@ public class Main extends Activity {
                 continue;
             }
             if(packet.flags==Wire.AUDIO_FAILED){
+                lastAudioPacket=0;
                 audioState="Phone capture failed. Check recording permission.";
                 runOnUiThread(()->Toast.makeText(this,"Phone audio unavailable. Video continues.",Toast.LENGTH_LONG).show());
                 continue;
@@ -538,6 +651,15 @@ public class Main extends Activity {
             }
             stage="Decoder input";
             if(packet.length>0){
+                videoBytes+=packet.length;
+                if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)pictures++;
+                long now=SystemClock.elapsedRealtime();
+                long elapsed=now-sampleStart;
+                if(elapsed>=1000){
+                    videoStats=String.format(java.util.Locale.US,"Receiving %.1f Mbps • %.0f fps",
+                            videoBytes*0.008/elapsed,pictures*1000.0/elapsed);
+                    sampleStart=now;videoBytes=0;pictures=0;
+                }
                 int idx;
                 long until=SystemClock.elapsedRealtime()+3000;
                 while((idx=decoder.dequeueInputBuffer(10000))<0){
@@ -565,7 +687,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.5 Test").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.6").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

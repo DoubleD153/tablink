@@ -16,6 +16,21 @@ final class Wire {
         return ((long)w<<32) | h;
     }
     static final int HELLO=0x544c3501, HEADER=0x544c3502, FRAME=0x544c3503, MAX=8000000;
+    // Older senders scan past this optional prefix to the unchanged HELLO marker.
+    private static final int NATIVE_60=0x544c4601;
+    static final class Receiver {
+        final long id;
+        final boolean native60;
+        Receiver(long id,boolean native60){this.id=id;this.native60=native60;}
+    }
+    static Receiver receiver(DataInputStream in)throws IOException{
+        long window=0;
+        for(int n=0;n<2*MAX;n++){
+            window=(window<<8)|in.readUnsignedByte();
+            if((int)window==HELLO)return new Receiver(in.readLong(),(int)(window>>>32)==NATIVE_60);
+        }
+        throw new IOException("No tablet handshake. Reconnect both devices.");
+    }
     static void mark(DataOutputStream out,int magic,long id)throws IOException{
         out.writeInt(magic);
         out.writeLong(id);
@@ -58,6 +73,10 @@ final class Wire {
     }
     static void hello(DataOutputStream out,long id)throws IOException{
         mark(out,HELLO,id);out.flush();
+    }
+    static void hello(DataOutputStream out,long id,boolean native60)throws IOException{
+        if(native60)out.writeInt(NATIVE_60);
+        hello(out,id);
     }
     static void header(DataOutputStream out,long id,int w,int h)throws IOException{
         mark(out,HEADER,id);out.writeInt(w);out.writeInt(h);out.flush();
