@@ -168,7 +168,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.10 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.11 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {

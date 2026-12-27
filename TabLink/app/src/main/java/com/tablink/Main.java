@@ -197,7 +197,7 @@ public class Main extends Activity {
         resizeVideo();
     });
  }
- public void onCreate(Bundle b){super.onCreate(b);assisted=new AssistedLaunch(this);menu();}
+ public void onCreate(Bundle b){super.onCreate(b);assisted=new AssistedLaunch(this);menu();if(b==null&&!Host.active)Updater.check(this,false);}
  boolean tablet; volatile boolean resumed;
  volatile Startup attempt;
  Button primary;
@@ -218,7 +218,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.10",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.11",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -319,6 +319,9 @@ public class Main extends Activity {
         prefs.edit().putBoolean("tablet",!tablet).apply();menu();
     });
     options.addView(swap);
+    Button update=new Button(this);update.setAllCaps(false);update.setText("Check for updates");
+    update.setOnClickListener(v->Updater.check(this,true));
+    options.addView(update);
     setContentView(scroll);updateAction();
  }
  void updateAction(){
@@ -797,7 +800,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.10").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.11").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
