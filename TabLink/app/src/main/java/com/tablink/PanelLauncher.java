@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit;
 public final class PanelLauncher extends IPanelLauncher.Stub {
     private final GameDisplay game = new GameDisplay();
 
-    @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density) {
+    @Override public synchronized int createGameDisplay(Surface surface, int width, int height, int density, boolean desktop) {
         try {
-            return game.open(surface, width, height, density);
+            return game.open(surface, width, height, density, desktop);
         } catch (Exception ex) {
             throw new IllegalStateException("Game display: " + (ex.getCause() == null ? ex : ex.getCause()));
         } finally {

@@ -10,5 +10,5 @@ interface IPanelLauncher {
     String button(in KeyEvent event) = 3;
     String axes(in MotionEvent event) = 4;
     String focusGame() = 5;
-    int createGameDisplay(in Surface surface, int width, int height, int density) = 6;
+    int createGameDisplay(in Surface surface, int width, int height, int density, boolean desktop) = 6;
 }

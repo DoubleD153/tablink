@@ -11,7 +11,7 @@ public class Main extends Activity {
     if(rikka.shizuku.Shizuku.pingBinder())this.assisted.prepare();
     else launcherPrepared("Shizuku is still stopped. Continuing with standard USB.");
  };
- Button launch,testSound,controller,focusGame;
+ Button dex,launch,testSound,controller,focusGame;
  boolean independent,filterOn;
  CheckBox second;
  Button home,probe;
@@ -218,7 +218,7 @@ public class Main extends Activity {
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(dp(22),dp(18),dp(22),dp(18));
     outer.addView(box,new LinearLayout.LayoutParams(Math.min(dp(540),getResources().getDisplayMetrics().widthPixels),-2));
-    label(box,"TABLINK USB     /     1.8",13,0xff67dfc5);
+    label(box,"TABLINK USB     /     1.9",13,0xff67dfc5);
     label(box,tablet?"Tablet monitor":"Phone screen",30,0xffffffff);
     status=label(box,Host.state,16,0xffbed1df);
     primary=new Button(this);
@@ -240,6 +240,10 @@ public class Main extends Activity {
     second.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("extend11",on).apply());
     box.addView(second);
     phoneControls=tablet?null:new PhoneControls(this,box);
+    dex=new Button(this);dex.setText("Start DeX on tablet");dex.setOnClickListener(v->{
+        if(rikka.shizuku.Shizuku.pingBinder())assisted.desktop(Host.panel);
+        else if(phoneControls!=null)phoneControls.openShizuku();
+    });box.addView(dex);
     launch=new Button(this);launch.setText("Open app on tablet");launch.setOnClickListener(v->chooseApp());box.addView(launch);
     focusGame=new Button(this);
     focusGame.setText("Focus game • Xbox controller");
@@ -251,7 +255,7 @@ public class Main extends Activity {
     testSound=new Button(this);testSound.setText("Test tablet sound");testSound.setOnClickListener(v->Host.requestTone=true);box.addView(testSound);
     home=new Button(this);home.setOnClickListener(v->{
         if(assisted.usingGameDisplay()) {
-            new AlertDialog.Builder(this).setTitle("Close game display?")
+            new AlertDialog.Builder(this).setTitle("Close tablet display?")
                     .setMessage("Save game progress first. This returns to the test picture.")
                     .setPositiveButton("Close display",(d,w)->assisted.cancel())
                     .setNegativeButton("Cancel",null).show();
@@ -334,6 +338,7 @@ public class Main extends Activity {
     boolean gaming=assisted.usingGameDisplay();
     launch.setVisibility(!tablet&&Host.active&&panel>0&&!gaming?View.VISIBLE:View.GONE);
     boolean live=!tablet&&Host.active&&panel>0;
+    dex.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
     if(phoneControls!=null)phoneControls.refresh(live,gaming);
     if(assisted.pad.stale(panel))assisted.cancel();
     if(Host.panelVisible)assisted.pad.stop();
@@ -345,7 +350,7 @@ public class Main extends Activity {
     second.setEnabled(!busy);
     home.setVisibility(live?View.VISIBLE:View.GONE);
     probe.setVisibility(live&&!gaming?View.VISIBLE:View.GONE);
-    String toggle=gaming?"Close game display":Host.panelVisible?"Hide test picture":"Show test picture";
+    String toggle=gaming?"Close tablet display":Host.panelVisible?"Hide test picture":"Show test picture";
     if(!toggle.contentEquals(home.getText()))home.setText(toggle);
     panelInfo.setVisibility(live?View.VISIBLE:View.GONE);
     if(live){
@@ -743,7 +748,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.8").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.9").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
