@@ -336,17 +336,20 @@ public class Main extends Activity {
             }).setNegativeButton("Cancel",null).show();
         return;
     }
-    if(!tablet){begin(true);return;}
+    if(tablet)phoneAddress=getPreferences(0).getString("phoneIP","");
+    begin(true);
+ }
+ private void addressDialog(){
     EditText ip=new EditText(this);
     ip.setHint("Phone IP address");
     ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
     ip.setText(getPreferences(0).getString("phoneIP",""));
-    new AlertDialog.Builder(this).setTitle("Wireless DeX")
-        .setMessage("Put both devices on the same Wi-Fi network. Start Wireless DeX on the phone, then enter the address it shows.")
-        .setView(ip).setPositiveButton("Connect",(d,w)->{
+    new AlertDialog.Builder(this).setTitle("Phone IP address")
+        .setMessage("TabLink finds the phone by itself. Only fill this in if that fails. Leave it empty to clear.")
+        .setView(ip).setPositiveButton("Save",(d,w)->{
             String value=ip.getText().toString().trim();
-            try{Wireless.parse(value);}catch(IOException ex){Wireless.notice(this,ex.getMessage());return;}
-            phoneAddress=value;getPreferences(0).edit().putString("phoneIP",value).apply();begin(true);
+            if(!value.isEmpty())try{Wireless.parse(value);}catch(IOException ex){Wireless.notice(this,ex.getMessage());return;}
+            getPreferences(0).edit().putString("phoneIP",value).apply();
         }).setNegativeButton("Cancel",null).show();
  }
 
@@ -440,6 +443,7 @@ public class Main extends Activity {
         audio=toggle("Ask to stream audio on connect","askAudioOnConnect",false);
         label(options,"Off starts DeX immediately with phone audio. To send audio later, use Session settings → Enable audio and approve Android’s prompt.",13,0xffbed1df);
         toggle("Black out phone when DeX starts","dimOnDex",prefs.getBoolean("autoDex",true));
+        toggle("Two-finger tap right-clicks","twoFingerClick",true);
         toggle("Keep tablet active when phone locks","separateLock",false);
         label(options,"Anyone with the tablet can use it while the phone is locked. Audio may stop.",13,0xffa6c1ce);
         section(options,"USB");
@@ -477,10 +481,11 @@ public class Main extends Activity {
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
+    if(tablet)action(options,"Phone IP address (if search fails)",v->addressDialog());
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.33");
+    section(options,"TABLINK   /   1.34");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -1163,7 +1168,8 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.33").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.34").setMessage(message).setPositiveButton("Reconnect",(d,w)->begin(wirelessMode))
+                    .setNegativeButton("Close",null).show();
         });
     }finally{
         if(udp!=null)udp.close();

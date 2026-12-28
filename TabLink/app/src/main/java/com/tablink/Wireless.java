@@ -77,19 +77,33 @@ final class Wireless implements Closeable {
         return ip;
     }
     private Network wifi;
-    private InetAddress target(Context c)throws IOException{
+    private void findWifi(Context c)throws IOException{
         ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
         for(Network n:cm.getAllNetworks()){
             NetworkCapabilities caps=cm.getNetworkCapabilities(n);
             if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                     ||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
             wifi=n;
-            return parse(address);
+            return;
         }
         throw new IOException("Connect this tablet to the same Wi-Fi network as the phone");
     }
+    /** Searches the Wi-Fi network, then tries the typed address if nothing answers. */
+    private InetAddress locate(Context c)throws IOException{
+        ArrayList<InetAddress> targets=new ArrayList<>();
+        targets.add(InetAddress.getByName("255.255.255.255"));
+        LinkProperties lp=c.getSystemService(ConnectivityManager.class).getLinkProperties(wifi);
+        if(lp!=null)for(LinkAddress a:lp.getLinkAddresses())
+            if(local(a.getAddress()))targets.add(Discovery.broadcast(a.getAddress().getAddress(),a.getPrefixLength()));
+        try(DatagramSocket socket=new DatagramSocket()){
+            wifi.bindSocket(socket);
+            InetAddress found=Discovery.find(socket,targets,Discovery.PORT,900);
+            if(found!=null&&local(found))return found;
+        }
+        return address.isEmpty()?null:parse(address);
+    }
 
-    final String address; // null on phone
+    final String address; // null on phone; typed fallback (may be empty) on tablet
     Wireless(String address){this.address=address;}
     private volatile ServerSocket listener;
     private volatile Socket transport;
@@ -120,9 +134,12 @@ final class Wireless implements Closeable {
         String pin=prefs(c).getString("peer",null);
         if(pin==null)throw new IOException("Pair both devices over USB first");
         SSLContext context=CableTrust.context(new CableTrust.Keys(identity(false)),Base64.decode(pin,Base64.NO_WRAP));
-        InetAddress destination=tablet?target(c):null;
+        InetAddress destination=null;
+        if(tablet)findWifi(c);
         long until=SystemClock.elapsedRealtime()+(tablet?25000:90000);
         String lastFailure=null;
+        Discovery.Responder responder=null;
+        WifiManager.MulticastLock hearing=null;
         try{
             if(!tablet){
                 listener=new ServerSocket();
@@ -130,10 +147,20 @@ final class Wireless implements Closeable {
                 listener.setReuseAddress(true);
                 listener.bind(new InetSocketAddress("0.0.0.0",PORT),3);
                 listener.setSoTimeout(1000);
+                try{
+                    hearing=c.getApplicationContext().getSystemService(WifiManager.class).createMulticastLock("TabLink:find");
+                    hearing.acquire();
+                    responder=new Discovery.Responder();
+                }catch(IOException|RuntimeException unavailable){
+                    // The tablet can still use the address shown on this screen.
+                    android.util.Log.i("TabLink","Phone search unavailable",unavailable);
+                }
             }
             while(SystemClock.elapsedRealtime()<until){
                 check();
                 if(tablet){
+                    destination=locate(c);
+                    if(destination==null){check();Thread.sleep(350);continue;}
                     transport=new Socket();
                     check();
                     wifi.bindSocket(transport);
@@ -162,8 +189,12 @@ final class Wireless implements Closeable {
                 }
             }
             if(lastFailure!=null)throw new IOException("Secure connection failed • "+lastFailure);
-            throw new IOException(tablet?"No phone at "+destination.getHostAddress()+". Start Wireless DeX on the phone and check Wi-Fi.":"No paired tablet connected. Check Wi-Fi and retry.");
-        }finally{if(listener!=null)listener.close();}
+            throw new IOException(tablet?"Phone not found. Start Wireless DeX on the phone and check both are on the same Wi-Fi. If it still fails, enter the phone’s IP address in Settings.":"No paired tablet connected. Check Wi-Fi and retry.");
+        }finally{
+            if(listener!=null)listener.close();
+            if(responder!=null)responder.close();
+            if(hearing!=null&&hearing.isHeld())hearing.release();
+        }
     }
     public synchronized void close(){
         closed=true;

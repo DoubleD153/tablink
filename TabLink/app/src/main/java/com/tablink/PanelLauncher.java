@@ -145,7 +145,8 @@ public final class PanelLauncher extends IPanelLauncher.Stub {
         try {
             // Only ever inject into the display this service created.
             if (!game.is(displayId)) return "Tablet display is closed";
-            if (!event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) return "Not a touch event";
+            if (!event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                    && !event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) return "Not a touch event";
             if (inject == null) resolveInput();
             setDisplay.invoke(event, displayId);
             // Mode 0 does not wait for the app; uid -1 allows any window on our display.

@@ -11,8 +11,11 @@ final class TouchInjector implements TouchSink {
     private long downTime;
     private Wire.Touch held;
     private boolean reported;
+    private final TwoFingerTap tap;
+    private final boolean rightClick;
 
-    TouchInjector(IPanelLauncher service,int display,int width,int height){
+    TouchInjector(IPanelLauncher service,int display,int width,int height,boolean rightClick){
+        this.tap=new TwoFingerTap(width,height);this.rightClick=rightClick;
         this.service=service;this.display=display;this.width=width;this.height=height;
     }
 
@@ -25,6 +28,12 @@ final class TouchInjector implements TouchSink {
             downTime=SystemClock.uptimeMillis();
         }else if(held==null)return;
         held=t;
+        if(tap.completes(t.action,t.ids,t.x,t.y,SystemClock.uptimeMillis())&&rightClick){
+            // Withdraw the two-finger touch, then click where the first finger landed.
+            cancel();
+            click(tap.clickX(),tap.clickY());
+            return;
+        }
         send(t,t.action);
         if(masked==MotionEvent.ACTION_UP||masked==MotionEvent.ACTION_CANCEL)held=null;
     }
@@ -60,6 +69,23 @@ final class TouchInjector implements TouchSink {
             report(ex.toString());
         }finally{
             if(event!=null)event.recycle();
+        }
+    }
+
+    private void click(float x,float y){
+        long now=SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties[] props={new MotionEvent.PointerProperties()};
+        props[0].toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords[] coords={new MotionEvent.PointerCoords()};
+        coords[0].x=x*(width-1);coords[0].y=y*(height-1);coords[0].pressure=1;
+        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
+            MotionEvent event=MotionEvent.obtain(now,SystemClock.uptimeMillis(),action,1,props,coords,
+                    0,action==MotionEvent.ACTION_DOWN?MotionEvent.BUTTON_SECONDARY:0,1,1,0,0,InputDevice.SOURCE_MOUSE,0);
+            try{
+                String error=service.touch(event,display);
+                if(!error.isEmpty())report(error);
+            }catch(Exception ex){report(ex.toString());}
+            finally{event.recycle();}
         }
     }
 
