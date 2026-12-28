@@ -1,4 +1,4 @@
-# TabLink USB 1.23
+# TabLink USB 1.24
 
 TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
 
@@ -16,6 +16,8 @@ The tablet prefers hardware AVC decoders that advertise low latency at the negot
 Open ⋮ → Stream details on the tablet during gameplay. The decoder line reports the requested mode, not a guarantee that a driver honors it. Average and p95 cover the last 120 measured, non-skipped pictures from decoder input submission to output selection. They exclude USB transfer, GPU filtering and display scanout. Compare the same scene and video settings. A lower p95 means fewer long decode delays near the slow end of the sample.
 
 The tablet also edits the H.264 header so the decoder knows no picture arrives out of order and does not need to hold any back. Stream details shows whether the header needed the change. If it says the phone already sets low delay, no difference is expected. Turn off Low-delay video header in the tablet's settings to compare. Compatibility mode skips it.
+
+While the stream is on screen the tablet asks for a 60 Hz display mode, so 60 fps video is not shown at uneven intervals on a 90 Hz panel. Stream details shows the rate Android is actually using. The normal setting returns after disconnecting.
 
 ## USB defaults and power
 Update both devices and unlock them before connecting. Select TabLink and Always or Use by default in Android's USB prompt if available. Android may ask again when switching to accessory mode. Only choose a default when connecting the intended pair. Samsung mobile and Android accessory USB product IDs can also match other devices. If a USB prompt never appears, try opening TabLink manually on both screens. Android controls the chooser and which defaults are remembered.
