@@ -9,6 +9,9 @@ final class DecodeStats {
     private final long[] pts=new long[64],submitted=new long[64],samples=new long[120];
     private int cursor,skipped,count,next;
     private volatile int pending;
+    private final RecentWait writes=new RecentWait(),feeds=new RecentWait();
+    void writeTime(long now,long ms){writes.add(now,ms);}
+    void inputDelay(long arrival,long ready){feeds.add(ready,(ready-arrival)/1000000);}
     private final GapWindow gaps=new GapWindow();
     private volatile boolean hotspot,smoothed;
     void track(boolean smooth){hotspot=true;smoothed=smooth;}
@@ -59,7 +62,8 @@ final class DecodeStats {
             result="Tablet decode "+ms(sum/recent.length)+" ms avg · "+ms(p95)+" ms p95";
         }
         return mode+"\n"+result+" • "+drops+" skipped total"+
-            (hotspot?"\n"+gaps.summary(System.nanoTime())+(smoothed?" · paced":" · direct"):"");
+            (hotspot?"\n"+gaps.summary(System.nanoTime())+(smoothed?" · paced":" · direct")+
+                    "\n5 s peak · phone send "+writes.peak(System.nanoTime())+" · tablet feed "+feeds.peak(System.nanoTime()):"");
     }
 }
 
@@ -107,8 +111,7 @@ final class FramePacer {
     }
 }
 
-// Five seconds of maxima. Arrival includes any wait to feed the previous
-// decoder input. Release is output to the surface, not a panel scanout time.
+// Five seconds of maxima. Arrival is measured at the end of each network read. Release is output to the surface, not a panel scanout time.
 final class GapWindow {
     private static final long WINDOW=5000000000L;
     private final long[] times=new long[1024];
@@ -136,5 +139,19 @@ final class GapWindow {
             a=Math.max(a,source[i]);b=Math.max(b,arrival[i]);c=Math.max(c,release[i]);d+=drops[i];
         }
         return "Max gap (5 s) · source "+a+" · arrival "+b+" · release "+c+" ms · "+d+" skips";
+    }
+}
+
+final class RecentWait {
+    private final long[] when=new long[512],value=new long[512];
+    private int next;
+    synchronized void add(long now,long ms){
+        when[next]=now;value[next]=ms;next=(next+1)%when.length;
+    }
+    synchronized String peak(long now){
+        long peak=-1;
+        for(int i=0;i<when.length;i++)
+            if(when[i]!=0&&now-when[i]<=5000000000L)peak=Math.max(peak,value[i]);
+        return peak<0?"—":peak+" ms";
     }
 }

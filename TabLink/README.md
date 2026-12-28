@@ -1,7 +1,12 @@
-# TabLink 1.30
+# TabLink 1.31
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
+
+## Hotspot delivery
+The hotspot reader uses three reusable packet slots, including the one being processed. This lets the network read continue during short decoder input waits without discarding H.264 references. Exact silence travels as a marker which the tablet unpacks into the original 10 ms block. Quiet nonzero samples stay intact.
+
+In Stream details, phone send measures the time to write a video frame, including waiting on the stream writer. Tablet feed measures from packet completion through decoder input buffer acquisition. The five-second peaks help locate a slowdown but are not measurements of end-to-end controller lag.
 
 ## Hotspot motion
 Smooth hotspot motion is enabled by default on the tablet. It schedules decoded frames using the source frame intervals with up to 14 ms of extra planned wait. When frames fall well behind, the tablet can discard stale decoded pictures. Disable the setting and reconnect to compare. In faster hotspot mode the phone requests keyframes every three seconds to reduce periodic traffic bursts.

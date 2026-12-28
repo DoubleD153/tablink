@@ -482,7 +482,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.30");
+    section(options,"TABLINK   /   1.31");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -938,6 +938,7 @@ public class Main extends Activity {
     SoundPipe playback=null;
     Upscale filter=null;
     Thread rendering=null;
+    HotspotReader reader=null;
     java.util.concurrent.atomic.AtomicBoolean shown=new java.util.concurrent.atomic.AtomicBoolean();
     java.util.concurrent.atomic.AtomicReference<Exception> failure=new java.util.concurrent.atomic.AtomicReference<>();
     String stage=s.radio!=null?"Wireless DeX":"Opening USB";
@@ -959,6 +960,7 @@ public class Main extends Activity {
             try{quick=VideoDecoder.supports60(1600,nativeSize?1000:900);}
             catch(RuntimeException unsupported){quick=false;}
         }
+        if(s.hotspot())s.out.writeInt(Wire.COMPACT);
         if(quick)Wire.quickHello(s.out,id,nativeSize);
         else Wire.hello(s.out,id,nativeSize,pair);
         DataInputStream in=s.in;
@@ -1050,6 +1052,7 @@ public class Main extends Activity {
             }catch(Exception e){failure.set(e);s.close();}
         },"TabLink-render");
         rendering.start();
+        if(s.hotspot())reader=new HotspotReader(in,id);
         Wire.Scratch storage=new Wire.Scratch();
         boolean lowDelayHeader=!conservative && prefs.getBoolean("fastHeader",true);
         headerInfo=lowDelayHeader?"Video header • waiting":"Video header • unchanged (low-delay off)";
@@ -1060,9 +1063,14 @@ public class Main extends Activity {
         long start=SystemClock.elapsedRealtime();
         while(socket==s){
             stage=received?"Reading video":"Waiting for first video packet";
-            Wire packet=new Wire(in,id,storage);
+            Wire packet=reader==null?new Wire(in,id,storage):reader.next();
+            long arrived=reader==null?System.nanoTime():packet.arrivalNs;
+            if(packet.flags==Wire.WRITE_TIME&&reader!=null){
+                meter.writeTime(arrived,packet.pts);
+                continue;
+            }
             if(packet.flags==Wire.PONG&&s.radio!=null){
-                long delta=System.nanoTime()-packet.pts;
+                long delta=arrived-packet.pts;
                 if(delta>=0){
                     int ms=(int)Math.min(15000,Math.round(delta/1e6));
                     String mode="";
@@ -1123,7 +1131,7 @@ public class Main extends Activity {
                 videoBytes+=packet.length;
                 if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
                     pictures++;
-                    meter.received(packet.pts,System.nanoTime());
+                    meter.received(packet.pts,arrived);
                 }
                 long now=SystemClock.elapsedRealtime();
                 long elapsed=now-sampleStart;
@@ -1139,6 +1147,7 @@ public class Main extends Activity {
                     if(failure.get()!=null)throw failure.get();
                     if(SystemClock.elapsedRealtime()>until)throw new IOException("Decoder input stalled");
                 }
+                if(reader!=null)meter.inputDelay(arrived,System.nanoTime());
                 byte[] payload=packet.data;
                 int payloadLength=packet.length;
                 if(lowDelayHeader){
@@ -1170,9 +1179,10 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.30").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.31").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
+        if(reader!=null)reader.close();
         if(playback!=null)playback.close();
         if(rendering!=null){
             rendering.interrupt();

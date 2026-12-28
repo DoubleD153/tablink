@@ -25,7 +25,19 @@ final class Wire {
     static final int HELLO=0x544c3501, HEADER=0x544c3502, FRAME=0x544c3503, MAX=8000000;
     // Older senders scan past this optional prefix to the unchanged HELLO marker.
     private static final int NATIVE_60=0x544c4601, QUICK_WIDE=0x544c4901, QUICK_TABLET=0x544c4902;
+    // Optional hotspot features precede the existing size prefix. Earlier readers scan past them.
+    static final int COMPACT=0x544c5101,SILENCE=0x544c5102,WRITE_TIME=0x544c5103;
+    static final byte[] EMPTY=new byte[0];
+    static void audioBlock(DataOutputStream out,long id,byte[] pcm,boolean compact)throws IOException{
+        if(compact&&pcm.length==PCM_BYTES){
+            int i=0;
+            while(i<pcm.length&&pcm[i]==0)i++;
+            if(i==pcm.length){send(out,id,EMPTY,SILENCE,0);return;}
+        }
+        send(out,id,pcm,AUDIO,0);
+    }
     static final class Receiver {
+        boolean compact;
         final long id;
         final boolean native60,pair,quick;
         Receiver(long id,int prefix){
@@ -36,9 +48,15 @@ final class Wire {
     }
     static Receiver receiver(DataInputStream in)throws IOException{
         long window=0;
+        int compactAt=-100;
         for(int n=0;n<2*MAX;n++){
             window=(window<<8)|in.readUnsignedByte();
-            if((int)window==HELLO)return new Receiver(in.readLong(),(int)(window>>>32));
+            if((int)window==COMPACT)compactAt=n;
+            if((int)window==HELLO){
+                Receiver r=new Receiver(in.readLong(),(int)(window>>>32));
+                r.compact=n-compactAt==4||n-compactAt==8;
+                return r;
+            }
         }
         throw new IOException("No tablet handshake. Reconnect both devices.");
     }
@@ -171,6 +189,7 @@ final class Wire {
         }
         return t;
     }
+    long arrivalNs;
     final int flags,length;
     final long pts;
     final byte[] data;
@@ -179,11 +198,16 @@ final class Wire {
         find(in,FRAME,id);
         int len=in.readInt();
         if(len<0||len>MAX)throw new IOException("Invalid frame length "+len);
-        flags=in.readInt();pts=in.readLong();
+        int kind=in.readInt();pts=in.readLong();
+        if(kind==SILENCE){
+            if(len!=0)throw new IOException("Invalid silence marker");
+            flags=AUDIO;length=PCM_BYTES;data=new byte[PCM_BYTES];return;
+        }
+        flags=kind;
         if((flags==PANEL_NOTE||flags==PANEL_ERROR)&&len>1600)throw new IOException("Invalid panel message");
         if(flags==AUDIO && len!=PCM_BYTES)throw new IOException("Invalid PCM block");
         length=len;
-        // Audio crosses threads and must own its bytes. Video is consumed synchronously.
+        // Audio outlives the reader slot and must own its bytes.
         data=storage!=null && len>0 && flags!=AUDIO?storage.space(len):new byte[len];
         in.readFully(data,0,len);
     }
@@ -272,4 +296,54 @@ final class CableTrust {
         socket.startHandshake();
         socket.setSoTimeout(15000);
     }
+}
+
+// One producer, one consumer. A slot cannot be reused until the consumer
+// asks for its next packet. Never discard compressed H.264 references.
+final class HotspotReader implements Closeable {
+    private static final class Slot {
+        final Wire.Scratch storage=new Wire.Scratch();
+        Wire packet;
+        IOException failure;
+    }
+    private final java.util.concurrent.ArrayBlockingQueue<Slot> free=new java.util.concurrent.ArrayBlockingQueue<>(3);
+    private final java.util.concurrent.ArrayBlockingQueue<Slot> ready=new java.util.concurrent.ArrayBlockingQueue<>(3);
+    private final Thread worker;
+    private Slot held;
+    private volatile boolean closed;
+    HotspotReader(DataInputStream input,long id){
+        for(int i=0;i<3;i++)free.add(new Slot());
+        worker=new Thread(()->{
+            try{
+                while(!closed){
+                    Slot next=free.take();
+                    try{
+                        next.packet=new Wire(input,id,next.storage);
+                        next.packet.arrivalNs=System.nanoTime();
+                    }catch(Exception error){
+                        next.failure=error instanceof IOException?(IOException)error:new IOException(error);
+                    }
+                    ready.put(next);
+                    if(next.failure!=null)return;
+                }
+            }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+        },"TabLink-hotspot-read");
+        worker.setDaemon(true);
+        worker.start();
+    }
+    Wire next()throws IOException,InterruptedException{
+        if(held!=null){held.packet=null;free.add(held);held=null;}
+        while(!closed){
+            held=ready.poll(250,java.util.concurrent.TimeUnit.MILLISECONDS);
+            if(held==null){
+                if(!worker.isAlive()&&ready.isEmpty())break;
+                continue;
+            }
+            if(held.failure!=null)throw held.failure;
+            return held.packet;
+        }
+        throw new IOException("Hotspot reader stopped");
+    }
+    // Direct owns the socket and closes it to interrupt a pending TLS read.
+    public void close(){closed=true;worker.interrupt();}
 }

@@ -74,9 +74,9 @@ final class HotspotRate {
         floor=Math.min(8,selected);
     }
     int current(){return rate;}
-    // Roughly one frame of compressed data, within practical socket limits.
+    // Leave space for several TLS records during a frame burst at low rates.
     static int sendBuffer(int mbps){
-        return Math.max(24576,Math.min(65536,mbps*2048));
+        return Math.max(49152,Math.min(65536,mbps*2048));
     }
     void writeTime(long ms){
         // Saturated writes matter only when the tablet also observes delay.

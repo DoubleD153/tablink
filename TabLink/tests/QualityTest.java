@@ -8,6 +8,41 @@ class QualityTest {
     }
 
     public static void main(String[] args) throws Exception {
+        ByteArrayOutputStream mix=new ByteArrayOutputStream();
+        DataOutputStream link=new DataOutputStream(mix);
+        link.writeInt(Wire.COMPACT);
+        Wire.quickHello(link,31,false);
+        for(int n=1;n<=50;n++){
+            byte[] frame=new byte[70000+n];
+            frame[frame.length-1]=(byte)n;
+            Wire.send(link,31,frame,0,n);
+            byte[] pcm=new byte[Wire.PCM_BYTES];
+            if(n%2==0)pcm[pcm.length-1]=1;
+            int before=mix.size();
+            Wire.audioBlock(link,31,pcm,true);
+            assert mix.size()-before==28+(n%2==0?Wire.PCM_BYTES:0);
+        }
+        DataInputStream network=input(mix);
+        Wire.Receiver client=Wire.receiver(network);
+        assert client.quick&&client.compact&&!client.pair;
+        try(HotspotReader reader=new HotspotReader(network,31)){
+            for(int n=1;n<=50;n++){
+                Wire frame=reader.next();
+                if(n%10==0)Thread.sleep(5);
+                assert frame.pts==n&&frame.data[frame.length-1]==n;
+                Wire audio=reader.next();
+                assert audio.flags==Wire.AUDIO&&audio.length==Wire.PCM_BYTES;
+                assert audio.data[audio.length-1]==(n%2==0?1:0);
+                assert audio.arrivalNs>=frame.arrivalNs;
+            }
+            try{reader.next();throw new AssertionError("Missing EOF");}catch(EOFException expected){}
+        }
+        RecentWait delay=new RecentWait();
+        delay.add(100,220);
+        delay.add(4000000000L,3);
+        assert delay.peak(4000000000L).equals("220 ms");
+        assert delay.peak(6000000000L).equals("3 ms");
+        System.out.println("Hotspot slow consumer, buffer ownership, silence, quiet audio, timing and EOF passed");
         HotspotRate busy=new HotspotRate(40,true);
         assert busy.current()==16;
         busy.sample(0,187);
@@ -19,7 +54,7 @@ class QualityTest {
         assert busy.current()==8;
         for(int i=0;i<60;i++)busy.sample(4000+i*500,12);
         assert busy.current()==40;
-        assert HotspotRate.sendBuffer(8)==24576&&HotspotRate.sendBuffer(40)==65536;
+        assert HotspotRate.sendBuffer(8)==49152&&HotspotRate.sendBuffer(40)==65536;
         TripWindow window=new TripWindow();
         window.add(187);
         assert window.add(11).contains("99 avg · 187 peak");

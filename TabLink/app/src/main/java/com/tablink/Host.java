@@ -333,6 +333,7 @@ public class Host extends Service {
         if(pairing&&receiver.pair)Wireless.pair(this,link,id,false);
         else if(pairing)Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         DataOutputStream out=link.out;
+        boolean compact=wireless&&receiver.compact;
         boolean quick=wireless&&receiver.quick;
         VideoProfile original=new VideoProfile(quality,shape,independent,receiver.native60);
         VideoProfile profile=original.forHotspot(quick);
@@ -369,6 +370,7 @@ public class Host extends Service {
         long last=SystemClock.elapsedRealtime();
         boolean first=true;
         Wire.Scratch storage=new Wire.Scratch();
+        long maxSend=0,reportAt=SystemClock.elapsedRealtime()+1000;
         long sentSize=0;String sentNote="";
         while(running){
             if(independent&&!sentNote.equals(panelNote)){
@@ -413,7 +415,16 @@ public class Host extends Service {
                 if(data!=null){
                     long startWrite=hotspot?SystemClock.elapsedRealtime():-1;
                     Wire.send(out,id,data,info.size,info.flags,info.presentationTimeUs);
-                    if(startWrite>=0&&requestedRate==0)controller.writeTime(SystemClock.elapsedRealtime()-startWrite);
+                    if(startWrite>=0){
+                        long now=SystemClock.elapsedRealtime();
+                        long elapsed=now-startWrite;
+                        if(requestedRate==0)controller.writeTime(elapsed);
+                        maxSend=Math.max(maxSend,elapsed);
+                        if(compact&&now>=reportAt){
+                            Wire.send(out,id,Wire.EMPTY,Wire.WRITE_TIME,maxSend);
+                            maxSend=0;reportAt=now+1000;
+                        }
+                    }
                     last=SystemClock.elapsedRealtime();
                     if(independent&&(info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)frameCount++;
                     if(first && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
@@ -441,7 +452,7 @@ public class Host extends Service {
                     byte[] pcm=sound.poll();
                     if(pcm==null)break;
                     if(testBlock<AudioProbe.BLOCKS)continue;
-                    Wire.send(out,id,pcm,Wire.AUDIO,0);
+                    Wire.audioBlock(out,id,pcm,compact);
                     long now=SystemClock.elapsedRealtime();
                     if(firstBlock==0)firstBlock=now;
                     if(AudioProbe.audible(pcm)){
