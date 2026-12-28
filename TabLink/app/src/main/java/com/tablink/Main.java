@@ -105,6 +105,25 @@ public class Main extends Activity {
  private volatile String videoStats="";
  private volatile String headerInfo="";
 
+ // The stream is 60 fps (30 in Battery saver). On a 90 Hz panel some pictures stay up
+ // longer than others, which looks like stutter. Ask for 60 Hz while streaming.
+ private void matchRefresh(boolean streaming){
+    WindowManager.LayoutParams params=getWindow().getAttributes();
+    int chosen=0;
+    if(streaming){
+        Display display=getWindowManager().getDefaultDisplay();
+        Display.Mode now=display.getMode();
+        for(Display.Mode option:display.getSupportedModes()){
+            if(option.getPhysicalWidth()==now.getPhysicalWidth()
+                    && option.getPhysicalHeight()==now.getPhysicalHeight()
+                    && Math.abs(option.getRefreshRate()-60f)<1f){chosen=option.getModeId();break;}
+        }
+    }
+    params.preferredDisplayModeId=chosen;
+    params.preferredRefreshRate=streaming?60f:0f;
+    getWindow().setAttributes(params);
+ }
+
  private volatile int shadowMode;
  private int savedShadow(){
     int saved=getPreferences(MODE_PRIVATE).getInt("shadows",1);
@@ -186,7 +205,7 @@ public class Main extends Activity {
             String info=audioState;
             if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
                     && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
-            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+headerInfo+"\n"+stats.summary()+"\n\n"
+            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+"Tablet screen "+Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())+" Hz\n"+headerInfo+"\n"+stats.summary()+"\n\n"
                     +info+(output==null?"":"\n"+output.route()));
             ui.postDelayed(this,500);
         }
@@ -408,7 +427,7 @@ public class Main extends Activity {
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
-    section(options,"TABLINK   /   1.23");
+    section(options,"TABLINK   /   1.24");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -722,6 +741,7 @@ public class Main extends Activity {
     audioState="Phone audio by default. Use Session settings → Enable audio on the phone to share it.";
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     getWindow().getDecorView().setSystemUiVisibility(5894);
+    matchRefresh(true);
     FrameLayout frame=new FrameLayout(this);
     SurfaceView view=new SurfaceView(this);
     frame.setBackgroundColor(0xff000000);
@@ -759,6 +779,10 @@ public class Main extends Activity {
             Direct session=new Direct();
             owned=session; socket=session;
             Surface surface=h.getSurface();
+            if(Build.VERSION.SDK_INT>=30){
+                try{surface.setFrameRate(60f,Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);}
+                catch(RuntimeException ignored){ /* only a hint */ }
+            }
             stats=new DecodeStats();
             new Thread(()->receive(session,surface)).start();
         }
@@ -825,6 +849,7 @@ public class Main extends Activity {
  }
  void leave(){
     disconnect();
+    matchRefresh(false);
     watching=false;video=null;gpu=null;Host.state="Disconnected. Tap Connect on both devices.";
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     getWindow().getDecorView().setSystemUiVisibility(0);
@@ -1022,7 +1047,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.23").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.24").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
