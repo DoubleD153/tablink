@@ -79,15 +79,13 @@ public class UdpTest {
         assert box.open(sealed,sealed.length)==null;
 
         // The tablet's UDP marker is optional and doesn't disturb the other prefixes.
-        for(boolean udp:new boolean[]{false,true})for(boolean compact:new boolean[]{false,true})
-        for(int size=0;size<3;size++){
+        for(boolean udp:new boolean[]{false,true})for(boolean native60:new boolean[]{false,true}){
             java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
             java.io.DataOutputStream out=new java.io.DataOutputStream(raw);
             if(udp)out.writeInt(Wire.UDP);
-            if(compact)out.writeInt(Wire.COMPACT);
-            if(size==0)Wire.hello(out,7,false);else if(size==1)Wire.hello(out,7,true);else Wire.quickHello(out,7,true);
+            Wire.hello(out,7,native60);
             Wire.Receiver r=Wire.receiver(new java.io.DataInputStream(new java.io.ByteArrayInputStream(raw.toByteArray())));
-            assert r.udp==udp&&r.compact==compact&&r.id==7&&r.native60==(size>0)&&r.quick==(size==2);
+            assert r.udp==udp&&r.id==7&&r.native60==native60;
         }
         System.out.println("UDP loss repair, encryption and marker checks passed");
     }

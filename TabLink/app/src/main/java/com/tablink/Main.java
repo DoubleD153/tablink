@@ -338,13 +338,12 @@ public class Main extends Activity {
     }
     if(!tablet){begin(true);return;}
     EditText ip=new EditText(this);
-    ip.setHint("Phone IP for home Wi-Fi");
+    ip.setHint("Phone IP address");
     ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
     ip.setText(getPreferences(0).getString("phoneIP",""));
     new AlertDialog.Builder(this).setTitle("Wireless DeX")
-        .setMessage("Start Wireless DeX on the phone. If connected to its hotspot, tap Hotspot. On shared Wi-Fi, enter the address shown on the phone.")
-        .setView(ip).setPositiveButton("Hotspot",(d,w)->{phoneAddress="";begin(true);})
-        .setNeutralButton("Use IP",(d,w)->{
+        .setMessage("Put both devices on the same Wi-Fi network. Start Wireless DeX on the phone, then enter the address it shows.")
+        .setView(ip).setPositiveButton("Connect",(d,w)->{
             String value=ip.getText().toString().trim();
             try{Wireless.parse(value);}catch(IOException ex){Wireless.notice(this,ex.getMessage());return;}
             phoneAddress=value;getPreferences(0).edit().putString("phoneIP",value).apply();begin(true);
@@ -467,12 +466,8 @@ public class Main extends Activity {
         label(options,displayRange(),13,0xffbed1df);
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
-        toggle("Smooth hotspot motion","hotspotPacing",true);
         toggle("Experimental UDP video (wireless)","udpVideo",false);
         label(options,"A lost packet no longer holds up the video behind it. Picture quality settings stay the same. Reconnect to apply.",13,0xffbed1df);
-        label(options,"Space out frames after small Wi-Fi delays. Adds up to 14 ms of scheduled wait. Reconnect to apply.",13,0xffbed1df);
-        toggle("Faster hotspot video","quickHotspot",true);
-        label(options,"Limit hotspot video to 1600 pixels wide to reduce delay. Turn off and reconnect for full resolution.",13,0xffbed1df);
         toggle("Reduce wireless grain","wifiGrain",true);
         toggle("Sharpen picture","sharp",false);
         toggle("Compatibility mode · skip GPU filters","safeDecoder",false);
@@ -485,7 +480,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.32");
+    section(options,"TABLINK   /   1.33");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -903,11 +898,10 @@ public class Main extends Activity {
             long nextPing=0;
             while(socket==session){
                 if(session.radio!=null&&SystemClock.elapsedRealtime()>=nextPing){
-                    Wire.probe(session.out,id,System.nanoTime(),session.hotspotTrip.getAndSet(-1));
-                    nextPing=SystemClock.elapsedRealtime()+(session.hotspot()?500:1000);
+                    Wire.ping(session.out,id,System.nanoTime());
+                    nextPing=SystemClock.elapsedRealtime()+1000;
                 }
                 Wire.Touch t=queue.poll(500,java.util.concurrent.TimeUnit.MILLISECONDS);
-                if(t==null&&session.hotspot())continue; // The next probe is also a heartbeat.
                 Wire.touch(session.out,id,t!=null?t:new Wire.Touch(Wire.KEEPALIVE,0));
             }
         }catch(IOException|InterruptedException e){
@@ -941,7 +935,6 @@ public class Main extends Activity {
     SoundPipe playback=null;
     Upscale filter=null;
     Thread rendering=null;
-    HotspotReader reader=null;
     UdpVideo.Receiver udp=null;
     java.util.concurrent.atomic.AtomicBoolean shown=new java.util.concurrent.atomic.AtomicBoolean();
     java.util.concurrent.atomic.AtomicReference<Exception> failure=new java.util.concurrent.atomic.AtomicReference<>();
@@ -959,15 +952,8 @@ public class Main extends Activity {
         boolean pair=pairThisSession&&s.radio==null;
         pairThisSession=false;
         boolean nativeSize=!conservative && nativeDecoder();
-        boolean quick=s.hotspot()&&!conservative&&prefs.getBoolean("quickHotspot",true);
-        if(quick){
-            try{quick=VideoDecoder.supports60(1600,nativeSize?1000:900);}
-            catch(RuntimeException unsupported){quick=false;}
-        }
         if(s.radio!=null&&prefs.getBoolean("udpVideo",false))s.out.writeInt(Wire.UDP);
-        if(s.hotspot())s.out.writeInt(Wire.COMPACT);
-        if(quick)Wire.quickHello(s.out,id,nativeSize);
-        else Wire.hello(s.out,id,nativeSize,pair);
+        Wire.hello(s.out,id,nativeSize,pair);
         DataInputStream in=s.in;
         if(pair){
             in.mark(16);
@@ -1015,11 +1001,8 @@ public class Main extends Activity {
         streamInfo+=" • "+decoder.getName();
         progress(s,"Paired. Waiting for video…");
         final MediaCodec codec=decoder;
-        final boolean smooth=s.hotspot()&&prefs.getBoolean("hotspotPacing",true);
-        if(s.hotspot())meter.track(smooth);
         rendering=new Thread(()->{
             try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
-            FramePacer pacer=new FramePacer();
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
             try{
                 while(!Thread.currentThread().isInterrupted()&&socket==s){
@@ -1035,7 +1018,6 @@ public class Main extends Activity {
                         }else codec.releaseOutputBuffer(o,false);
                         // No second MediaCodec call in the normal single-frame case.
                         if(count==5 || (latest>=0 && !meter.mayHaveNewer()))break;
-                        if(smooth&&latest>=0&&!meter.backedUp()&&!pacer.late(latestPts,System.nanoTime()))break;
                         o=codec.dequeueOutputBuffer(info,0);
                         if(o<0)break;
                     }
@@ -1043,21 +1025,13 @@ public class Main extends Activity {
                     // Use the tablet's clock for presentation. Phone uptime is unrelated.
                     long readyNs=System.nanoTime();
                     meter.output(latestPts,readyNs,false);
-                    if(smooth){
-                        long due=pacer.schedule(latestPts,readyNs,meter.backedUp());
-                        long remaining=due-System.nanoTime();
-                        if(remaining>0)java.util.concurrent.locks.LockSupport.parkNanos(remaining);
-                        if(socket!=s||Thread.currentThread().isInterrupted())break;
-                    }
                     long released=System.nanoTime();
                     codec.releaseOutputBuffer(latest,released);
-                    meter.released(released);
                     if(!shown.getAndSet(true))progress(s,"");
                 }
             }catch(Exception e){failure.set(e);s.close();}
         },"TabLink-render");
         rendering.start();
-        if(s.hotspot())reader=new HotspotReader(in,id);
         Wire.Scratch storage=new Wire.Scratch();
         boolean lowDelayHeader=!conservative && prefs.getBoolean("fastHeader",true);
         headerInfo=lowDelayHeader?"Video header • waiting":"Video header • unchanged (low-delay off)";
@@ -1066,12 +1040,11 @@ public class Main extends Activity {
         final java.util.concurrent.atomic.AtomicBoolean received=new java.util.concurrent.atomic.AtomicBoolean();
         final long[] rate={SystemClock.elapsedRealtime(),0,0}; // sample start, bytes, pictures
         final MediaCodec input=decoder;
-        final boolean measureFeed=reader!=null;
         // Used by one thread at a time: this loop for TCP, or the UDP feeder.
         final VideoFeed feed=(data,length,pts,flags,arrived)->{
             boolean picture=(flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0;
             rate[1]+=length;
-            if(picture){rate[2]++;meter.received(pts,arrived);}
+            if(picture)rate[2]++;
             long now=SystemClock.elapsedRealtime();
             long elapsed=now-rate[0];
             if(elapsed>=1000){
@@ -1086,7 +1059,6 @@ public class Main extends Activity {
                 if(failure.get()!=null)throw failure.get();
                 if(SystemClock.elapsedRealtime()>until)throw new IOException("Decoder input stalled");
             }
-            if(measureFeed)meter.inputDelay(arrived,System.nanoTime());
             byte[] payload=data;
             int payloadLength=length;
             if(lowDelayHeader){
@@ -1109,23 +1081,13 @@ public class Main extends Activity {
         long start=SystemClock.elapsedRealtime();
         while(socket==s){
             stage=received.get()?"Reading video":"Waiting for first video packet";
-            Wire packet=reader==null?new Wire(in,id,storage):reader.next();
-            long arrived=reader==null?System.nanoTime():packet.arrivalNs;
-            if(packet.flags==Wire.WRITE_TIME&&reader!=null){
-                meter.writeTime(arrived,packet.pts);
-                continue;
-            }
+            Wire packet=new Wire(in,id,storage);
+            long arrived=System.nanoTime();
             if(packet.flags==Wire.PONG&&s.radio!=null){
                 long delta=arrived-packet.pts;
                 if(delta>=0){
                     int ms=(int)Math.min(15000,Math.round(delta/1e6));
-                    String mode="";
-                    if(s.hotspot()&&Wire.hasFeedback(packet.data,packet.length)){
-                        s.hotspotTrip.set(ms);
-                        if(packet.data[2]!=0)mode="Hotspot • "+(packet.data[1]&255)+" Mbps target • "+
-                                (packet.data[2]==1?"Auto":"Fixed")+"\n";
-                    }
-                    trip=mode+recent.add(ms)+"\n";
+                    trip=recent.add(ms)+"\n";
                 }
                 continue;
             }
@@ -1201,11 +1163,10 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.32").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.33").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(udp!=null)udp.close();
-        if(reader!=null)reader.close();
         if(playback!=null)playback.close();
         if(rendering!=null){
             rendering.interrupt();

@@ -24,41 +24,27 @@ final class Wire {
     }
     static final int HELLO=0x544c3501, HEADER=0x544c3502, FRAME=0x544c3503, MAX=8000000;
     // Older senders scan past this optional prefix to the unchanged HELLO marker.
-    private static final int NATIVE_60=0x544c4601, QUICK_WIDE=0x544c4901, QUICK_TABLET=0x544c4902;
-    // Optional hotspot features precede the existing size prefix. Earlier readers scan past them.
-    static final int COMPACT=0x544c5101,SILENCE=0x544c5102,WRITE_TIME=0x544c5103;
+    private static final int NATIVE_60=0x544c4601;
     // Tablet accepts video over UDP (written before the other prefixes), and the phone's offer.
     static final int UDP=0x544c5104,UDP_OFFER=0x544c5105;
-    static final byte[] EMPTY=new byte[0];
-    static void audioBlock(DataOutputStream out,long id,byte[] pcm,boolean compact)throws IOException{
-        if(compact&&pcm.length==PCM_BYTES){
-            int i=0;
-            while(i<pcm.length&&pcm[i]==0)i++;
-            if(i==pcm.length){send(out,id,EMPTY,SILENCE,0);return;}
-        }
-        send(out,id,pcm,AUDIO,0);
-    }
     static final class Receiver {
-        boolean compact,udp;
+        boolean udp;
         final long id;
-        final boolean native60,pair,quick;
+        final boolean native60,pair;
         Receiver(long id,int prefix){
             this.id=id;pair=prefix==PAIR_NATIVE||prefix==PAIR;
-            quick=prefix==QUICK_WIDE||prefix==QUICK_TABLET;
-            native60=prefix==NATIVE_60||prefix==PAIR_NATIVE||prefix==QUICK_TABLET;
+            native60=prefix==NATIVE_60||prefix==PAIR_NATIVE;
         }
     }
     static Receiver receiver(DataInputStream in)throws IOException{
         long window=0;
-        int compactAt=-100,udpAt=-100;
+        int udpAt=-100;
         for(int n=0;n<2*MAX;n++){
             window=(window<<8)|in.readUnsignedByte();
-            if((int)window==COMPACT)compactAt=n;
             if((int)window==UDP)udpAt=n;
             if((int)window==HELLO){
                 Receiver r=new Receiver(in.readLong(),(int)(window>>>32));
-                r.compact=n-compactAt==4||n-compactAt==8;
-                r.udp=n-udpAt==4||n-udpAt==8||n-udpAt==12;
+                r.udp=n-udpAt==4||n-udpAt==8;
                 return r;
             }
         }
@@ -116,10 +102,6 @@ final class Wire {
         if(pair){out.writeInt(native60?PAIR_NATIVE:PAIR);hello(out,id);}
         else hello(out,id,native60);
     }
-    static void quickHello(DataOutputStream out,long id,boolean tablet)throws IOException{
-        out.writeInt(tablet?QUICK_TABLET:QUICK_WIDE);
-        hello(out,id);
-    }
     static void header(DataOutputStream out,long id,int w,int h)throws IOException{
         mark(out,HEADER,id);out.writeInt(w);out.writeInt(h);out.flush();
     }
@@ -146,21 +128,11 @@ final class Wire {
     }
     // Tablet to phone, after the handshake. Coordinates are fractions of the video frame.
     static final int INPUT=0x544c3a01, KEEPALIVE=-1, MAX_POINTERS=10;
-    static final int PING=-2,HOTSPOT=-3,PONG=0x544c4706;
+    static final int PING=-2,PONG=0x544c4706;
     static void ping(DataOutputStream out,long id,long stamp)throws IOException{
         mark(out,INPUT,id);out.writeInt(PING);out.writeInt(0);out.writeLong(stamp);out.flush();
     }
-    // Empty PONG in older releases means the other side only understands PING.
-    static void probe(DataOutputStream out,long id,long stamp,int trip)throws IOException{
-        if(trip<0){ping(out,id,stamp);return;}
-        mark(out,INPUT,id);out.writeInt(HOTSPOT);out.writeInt(0);
-        out.writeLong(stamp);out.writeInt(Math.min(15000,trip));out.flush();
-    }
-    static boolean hasFeedback(byte[] data,int length){
-        return length==3&&data[0]==1;
-    }
     static final class Touch {
-        int trip=-1;
         long stamp;
         final int action;
         final int[] ids;
@@ -178,13 +150,9 @@ final class Wire {
         int action=in.readInt(),count=in.readInt();
         if(count<0||count>MAX_POINTERS)throw new IOException("Invalid touch packet");
         Touch t=new Touch(action,count);
-        if(action==PING||action==HOTSPOT){
+        if(action==PING){
             if(count!=0)throw new IOException("Invalid ping");
             t.stamp=in.readLong();
-            if(action==HOTSPOT){
-                t.trip=in.readInt();
-                if(t.trip<0||t.trip>15000)throw new IOException("Invalid round trip");
-            }
         }
         for(int i=0;i<count;i++){
             t.ids[i]=in.readInt();t.x[i]=in.readFloat();t.y[i]=in.readFloat();
@@ -203,10 +171,6 @@ final class Wire {
         int len=in.readInt();
         if(len<0||len>MAX)throw new IOException("Invalid frame length "+len);
         int kind=in.readInt();pts=in.readLong();
-        if(kind==SILENCE){
-            if(len!=0)throw new IOException("Invalid silence marker");
-            flags=AUDIO;length=PCM_BYTES;data=new byte[PCM_BYTES];return;
-        }
         flags=kind;
         if((flags==PANEL_NOTE||flags==PANEL_ERROR)&&len>1600)throw new IOException("Invalid panel message");
         if(flags==UDP_OFFER && len!=UdpVideo.OFFER_BYTES)throw new IOException("Invalid UDP offer");
@@ -301,54 +265,4 @@ final class CableTrust {
         socket.startHandshake();
         socket.setSoTimeout(15000);
     }
-}
-
-// One producer, one consumer. A slot cannot be reused until the consumer
-// asks for its next packet. Never discard compressed H.264 references.
-final class HotspotReader implements Closeable {
-    private static final class Slot {
-        final Wire.Scratch storage=new Wire.Scratch();
-        Wire packet;
-        IOException failure;
-    }
-    private final java.util.concurrent.ArrayBlockingQueue<Slot> free=new java.util.concurrent.ArrayBlockingQueue<>(3);
-    private final java.util.concurrent.ArrayBlockingQueue<Slot> ready=new java.util.concurrent.ArrayBlockingQueue<>(3);
-    private final Thread worker;
-    private Slot held;
-    private volatile boolean closed;
-    HotspotReader(DataInputStream input,long id){
-        for(int i=0;i<3;i++)free.add(new Slot());
-        worker=new Thread(()->{
-            try{
-                while(!closed){
-                    Slot next=free.take();
-                    try{
-                        next.packet=new Wire(input,id,next.storage);
-                        next.packet.arrivalNs=System.nanoTime();
-                    }catch(Exception error){
-                        next.failure=error instanceof IOException?(IOException)error:new IOException(error);
-                    }
-                    ready.put(next);
-                    if(next.failure!=null)return;
-                }
-            }catch(InterruptedException stopped){Thread.currentThread().interrupt();}
-        },"TabLink-hotspot-read");
-        worker.setDaemon(true);
-        worker.start();
-    }
-    Wire next()throws IOException,InterruptedException{
-        if(held!=null){held.packet=null;free.add(held);held=null;}
-        while(!closed){
-            held=ready.poll(250,java.util.concurrent.TimeUnit.MILLISECONDS);
-            if(held==null){
-                if(!worker.isAlive()&&ready.isEmpty())break;
-                continue;
-            }
-            if(held.failure!=null)throw held.failure;
-            return held.packet;
-        }
-        throw new IOException("Hotspot reader stopped");
-    }
-    // Direct owns the socket and closes it to interrupt a pending TLS read.
-    public void close(){closed=true;worker.interrupt();}
 }

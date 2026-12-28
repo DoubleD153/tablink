@@ -1,27 +1,10 @@
-# TabLink 1.32
+# TabLink 1.33
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
 
-## Hotspot delivery
-The hotspot reader uses three reusable packet slots, including the one being processed. This lets the network read continue during short decoder input waits without discarding H.264 references. Exact silence travels as a marker which the tablet unpacks into the original 10 ms block. Quiet nonzero samples stay intact.
-
-In Stream details, phone send measures the time to write a video frame, including waiting on the stream writer. Tablet feed measures from packet completion through decoder input buffer acquisition. The five-second peaks help locate a slowdown but are not measurements of end-to-end controller lag.
-
-## Hotspot motion
-Smooth hotspot motion is enabled by default on the tablet. It schedules decoded frames using the source frame intervals with up to 14 ms of extra planned wait. When frames fall well behind, the tablet can discard stale decoded pictures. Disable the setting and reconnect to compare. In faster hotspot mode the phone requests keyframes every three seconds to reduce periodic traffic bursts.
-
-Stream details reports maximum frame gaps over five seconds. Source uses encoder presentation timestamps, arrival uses complete video packets read by the tablet, and release measures when decoded pictures are sent to the surface. These stages include application scheduling. They cannot measure the game's internal frame rate or the physical display. Skips over five seconds are separate from the session total.
-
-## Hotspot performance
-Choose Hotspot on the tablet. Faster hotspot video defaults on for compatible hardware. It caps the stream at 1600 × 900 or 1600 × 1000, keeps smaller profiles intact and starts at up to 16 Mbps. Turn it off in tablet Settings and reconnect for full resolution. Compatibility mode skips this optimization.
-
-Auto reduces bitrate after repeated slow readings and restores it gradually up to the selected quality. It can now reach 8 Mbps under congestion, or stay at 4 Mbps for Fast. The phone requests a smaller socket send buffer during hotspot sessions. USB and Use IP retain their fixed rates. Stream round trip includes application queueing and shows the latest, average and peak over up to 20 samples. It is separate from tablet decoder timing.
-
-On the phone use Session settings → Video quality to select a fixed rate or return to Auto · hotspot. Reconnecting resets this override.
-
 ## Experimental UDP video
-On the tablet enable Settings → Experimental UDP video, then reconnect. Update both devices. Only video moves to UDP. Pairing, keys, touch and audio stay on TLS, and video falls back to TLS if UDP can't connect within two seconds. The phone sends a fresh AES-256-GCM key over TLS for each session. One lost datagram in each group of eight is rebuilt from parity (about 12% more data). Other losses are requested again. A frame still incomplete after about 80 ms is abandoned: the picture holds until a requested keyframe arrives, and Auto bitrate steps down once. Stream details reports repaired, re-asked and breaks.
+On the tablet enable Settings → Experimental UDP video, then reconnect. Update both devices. Only video moves to UDP. Pairing, keys, touch and audio stay on TLS, and video falls back to TLS if UDP can't connect within two seconds. The phone sends a fresh AES-256-GCM key over TLS for each session. One lost datagram in each group of eight is rebuilt from parity (about 12% more data). Other losses are requested again. A frame still incomplete after about 80 ms is abandoned: the picture holds until a requested keyframe arrives,. Stream details reports repaired, re-asked and breaks.
 
 This helps when delay comes from TCP waiting for a lost packet. It can't remove pauses in the Wi-Fi radio itself.
 
@@ -34,7 +17,7 @@ On the tablet use ⋮ → Shadow detail → Reduce wireless grain to compare the
 
 Update both devices. With USB disconnected, select **Pair wireless via USB → Pair** on each, then connect them directly within two minutes. Check for the paired notice on both. End the session and unplug. To replace a pairing use Settings → Forget wireless pairing on both devices.
 
-Start Shizuku, enable the phone hotspot (prefer 5 GHz), and join it from the tablet. Start **Wireless DeX** on the phone, then **Wireless DeX → Hotspot** on the tablet. Alternatively join the same private Wi-Fi and use **Use IP** with the phone's displayed Wi-Fi address. Guest network isolation can block connections. Only private IPv4 is supported.
+Put both devices on the same Wi-Fi network. Start Shizuku, start **Wireless DeX** on the phone, then choose **Wireless DeX** on the tablet and enter the address the phone shows. Guest network isolation can block connections. Only private IPv4 is supported.
 
 The phone listens on TCP 48577 for up to 90 seconds when explicitly started. The tablet tries for about 25 seconds. Devices exchange public certificates only over the trusted cable. TLS 1.3 requires both peer certificates to match those pins. The tablet's Stream details shows the latest application round trip, including queueing, separately from decoder time. It does not measure controller-to-screen latency.
 
