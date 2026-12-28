@@ -84,15 +84,12 @@ final class Wireless implements Closeable {
             if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                     ||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))continue;
             wifi=n;
-            if(!address.isEmpty())return parse(address);
-            LinkProperties lp=cm.getLinkProperties(n);
-            if(lp!=null)for(RouteInfo route:lp.getRoutes())
-                if(route.isDefaultRoute()&&local(route.getGateway()))return route.getGateway();
+            return parse(address);
         }
-        throw new IOException("Join the phone hotspot or enter its Wi-Fi address on a shared network");
+        throw new IOException("Connect this tablet to the same Wi-Fi network as the phone");
     }
 
-    final String address; // null on phone, empty for hotspot gateway
+    final String address; // null on phone
     Wireless(String address){this.address=address;}
     private volatile ServerSocket listener;
     private volatile Socket transport;
@@ -105,12 +102,6 @@ final class Wireless implements Closeable {
             lock=wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY,"TabLink:wireless");
             lock.acquire();
         }catch(RuntimeException ignored){lock=null;}
-    }
-    void limitQueue(int rate){
-        Socket current=transport;
-        if(current==null||closed)return;
-        try{current.setSendBufferSize(HotspotRate.sendBuffer(rate));}
-        catch(SocketException ignored){/* Socket sizing is only a hint. */}
     }
     java.net.InetAddress peer(){
         Socket current=transport;

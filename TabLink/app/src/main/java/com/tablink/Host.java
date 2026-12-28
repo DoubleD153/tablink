@@ -10,13 +10,8 @@ public class Host extends Service {
  private boolean extraDetail;
  private Notification notification;
  private volatile Playback playback;
- // Zero uses the session's starting rate, with adaptation only on a confirmed hotspot.
+ // Zero uses the session's starting rate.
  private volatile int requestedRate;
- private volatile boolean hotspot;
- private HotspotRate controller;
- private final java.util.concurrent.atomic.AtomicInteger report=new java.util.concurrent.atomic.AtomicInteger(-1);
- static boolean usingHotspot(){Host h=currentHost;return h!=null&&h.hotspot;}
- static boolean automatic(){Host h=currentHost;return h!=null&&h.hotspot&&h.requestedRate==0;}
  static volatile int videoRate;
  static volatile String videoSize="";
  static volatile String soundStatus="Audio off";
@@ -25,7 +20,7 @@ public class Host extends Service {
 
  static void changeRate(int mbps){
     Host host=currentHost;
-    if(host!=null && (VideoProfile.validRate(mbps)||(host.hotspot&&mbps==0)))host.requestedRate=mbps;
+    if(host!=null && VideoProfile.validRate(mbps))host.requestedRate=mbps;
  }
  static boolean hasAudio(){return currentHost!=null && currentHost.playback!=null;}
 
@@ -114,15 +109,9 @@ public class Host extends Service {
         try{
             while(running&&link==source){
                 Wire.Touch t=Wire.readTouch(source.in,id);
-                if(t.action==Wire.PING||t.action==Wire.HOTSPOT){
+                if(t.action==Wire.PING){
                     if(source.radio!=null){
-                        if(t.action==Wire.HOTSPOT){
-                            if(!hotspot)source.radio.limitQueue(videoRate);
-                            hotspot=true;
-                            report.set(t.trip);
-                        }
-                        int mode=hotspot?(requestedRate==0?1:2):0;
-                        Wire.send(source.out,id,new byte[]{1,(byte)videoRate,(byte)mode},Wire.PONG,t.stamp);
+                        Wire.send(source.out,id,new byte[0],Wire.PONG,t.stamp);
                     }
                     continue;
                 }
@@ -259,8 +248,7 @@ public class Host extends Service {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
-        // Avoid a large intra-frame burst every second on the reliable hotspot stream.
-        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,hotspot?3:1);
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
         // Tag the AVC stream at the source. Use the original encoder options on rejection.
         if(pass==0){
             fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD,MediaFormat.COLOR_STANDARD_BT709);
@@ -289,20 +277,16 @@ public class Host extends Service {
         }
     }
  }
+ private int startRate;
  private void applyRate(){
     int next=requestedRate;
-    if(hotspot){
-        int ms=report.getAndSet(-1);
-        if(ms>=0&&next==0)controller.sample(SystemClock.elapsedRealtime(),ms);
-    }
-    if(next==0)next=controller.current();
+    if(next==0)next=startRate;
     if(next==videoRate)return;
     Bundle settings=new Bundle();
     settings.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,next*1000000);
     try{
         encoder.setParameters(settings);
         videoRate=next;
-        if(hotspot)link.radio.limitQueue(next);
         status(wireless?"Sending video over Wi-Fi":"Sending video over USB");
     }catch(RuntimeException ex){
         requestedRate=videoRate;
@@ -334,16 +318,10 @@ public class Host extends Service {
         if(pairing&&receiver.pair)Wireless.pair(this,link,id,false);
         else if(pairing)Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         DataOutputStream out=link.out;
-        boolean compact=wireless&&receiver.compact;
-        boolean quick=wireless&&receiver.quick;
         VideoProfile original=new VideoProfile(quality,shape,independent,receiver.native60);
-        VideoProfile profile=original.forHotspot(quick);
-        controller=new HotspotRate(profile.initialRate(wireless,extraDetail,quality),quick);
-        int initialRate=controller.current();
-        if(quick){
-            hotspot=true;
-            link.radio.limitQueue(initialRate);
-        }
+        VideoProfile profile=original;
+        int initialRate=profile.initialRate(wireless,extraDetail,quality);
+        startRate=initialRate;
         try{startEncoder(profile,initialRate);}
         catch(RuntimeException error){
             if(profile==original&&profile.height!=1200)throw error;
@@ -385,7 +363,6 @@ public class Host extends Service {
             }
         }
         long keyAt=0;byte[] config=new byte[0];
-        long maxSend=0,reportAt=SystemClock.elapsedRealtime()+1000;
         long sentSize=0;String sentNote="";
         while(running){
             if(independent&&!sentNote.equals(panelNote)){
@@ -402,7 +379,6 @@ public class Host extends Service {
                 Bundle sync=new Bundle();
                 sync.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);
                 encoder.setParameters(sync);
-                if(hotspot&&requestedRate==0)controller.lost(SystemClock.elapsedRealtime());
             }
             applyRate();
             Playback next=playback;
@@ -435,7 +411,6 @@ public class Host extends Service {
                     }
                 }finally{encoder.releaseOutputBuffer(n,false);}
                 if(data!=null){
-                    long startWrite=hotspot?SystemClock.elapsedRealtime():-1;
                     if(udp==null)Wire.send(out,id,data,info.size,info.flags,info.presentationTimeUs);
                     else if((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0)
                         config=java.util.Arrays.copyOf(data,info.size);
@@ -445,16 +420,6 @@ public class Host extends Service {
                         System.arraycopy(data,0,whole,config.length,info.size);
                         udp.send(whole,whole.length,info.presentationTimeUs,true);
                     }else udp.send(data,info.size,info.presentationTimeUs,false);
-                    if(startWrite>=0){
-                        long now=SystemClock.elapsedRealtime();
-                        long elapsed=now-startWrite;
-                        if(requestedRate==0)controller.writeTime(elapsed);
-                        maxSend=Math.max(maxSend,elapsed);
-                        if(compact&&now>=reportAt){
-                            Wire.send(out,id,Wire.EMPTY,Wire.WRITE_TIME,maxSend);
-                            maxSend=0;reportAt=now+1000;
-                        }
-                    }
                     // Over UDP the secure link still needs its own keepalives.
                     if(udp==null)last=SystemClock.elapsedRealtime();
                     if(independent&&(info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)frameCount++;
@@ -483,7 +448,7 @@ public class Host extends Service {
                     byte[] pcm=sound.poll();
                     if(pcm==null)break;
                     if(testBlock<AudioProbe.BLOCKS)continue;
-                    Wire.audioBlock(out,id,pcm,compact);
+                    Wire.send(out,id,pcm,Wire.AUDIO,0);
                     long now=SystemClock.elapsedRealtime();
                     if(firstBlock==0)firstBlock=now;
                     if(AudioProbe.audible(pcm)){
