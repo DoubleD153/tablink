@@ -10,7 +10,13 @@ public class Host extends Service {
  private boolean extraDetail;
  private Notification notification;
  private volatile Playback playback;
+ // Zero uses the session's starting rate, with adaptation only on a confirmed hotspot.
  private volatile int requestedRate;
+ private volatile boolean hotspot;
+ private HotspotRate controller;
+ private final java.util.concurrent.atomic.AtomicInteger report=new java.util.concurrent.atomic.AtomicInteger(-1);
+ static boolean usingHotspot(){Host h=currentHost;return h!=null&&h.hotspot;}
+ static boolean automatic(){Host h=currentHost;return h!=null&&h.hotspot&&h.requestedRate==0;}
  static volatile int videoRate;
  static volatile String videoSize="";
  static volatile String soundStatus="Audio off";
@@ -19,7 +25,7 @@ public class Host extends Service {
 
  static void changeRate(int mbps){
     Host host=currentHost;
-    if(host!=null && VideoProfile.validRate(mbps))host.requestedRate=mbps;
+    if(host!=null && (VideoProfile.validRate(mbps)||(host.hotspot&&mbps==0)))host.requestedRate=mbps;
  }
  static boolean hasAudio(){return currentHost!=null && currentHost.playback!=null;}
 
@@ -107,8 +113,15 @@ public class Host extends Service {
         try{
             while(running&&link==source){
                 Wire.Touch t=Wire.readTouch(source.in,id);
-                if(t.action==Wire.PING){
-                    if(source.radio!=null)Wire.send(source.out,id,new byte[0],Wire.PONG,t.stamp);
+                if(t.action==Wire.PING||t.action==Wire.HOTSPOT){
+                    if(source.radio!=null){
+                        if(t.action==Wire.HOTSPOT){
+                            hotspot=true;
+                            report.set(t.trip);
+                        }
+                        int mode=hotspot?(requestedRate==0?1:2):0;
+                        Wire.send(source.out,id,new byte[]{1,(byte)videoRate,(byte)mode},Wire.PONG,t.stamp);
+                    }
                     continue;
                 }
                 TouchSink sink=touchSink;
@@ -275,6 +288,11 @@ public class Host extends Service {
  }
  private void applyRate(){
     int next=requestedRate;
+    if(hotspot){
+        int ms=report.getAndSet(-1);
+        if(ms>=0&&next==0)controller.sample(SystemClock.elapsedRealtime(),ms);
+    }
+    if(next==0)next=controller.current();
     if(next==videoRate)return;
     Bundle settings=new Bundle();
     settings.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,next*1000000);
@@ -322,7 +340,9 @@ public class Host extends Service {
         }
         int w=profile.width,h=profile.height;
         videoSize=w+" × "+h;
-        requestedRate=videoRate=initialRate;
+        controller=new HotspotRate(initialRate);
+        videoRate=initialRate;
+        requestedRate=0;
         Wire.header(out,id,w,h);streamId=id;
         readTouches(link,id);
         if(independent){
@@ -382,7 +402,9 @@ public class Host extends Service {
                     }
                 }finally{encoder.releaseOutputBuffer(n,false);}
                 if(data!=null){
+                    long startWrite=hotspot?SystemClock.elapsedRealtime():-1;
                     Wire.send(out,id,data,info.size,info.flags,info.presentationTimeUs);
+                    if(startWrite>=0&&requestedRate==0)controller.writeTime(SystemClock.elapsedRealtime()-startWrite);
                     last=SystemClock.elapsedRealtime();
                     if(independent&&(info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)frameCount++;
                     if(first && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){

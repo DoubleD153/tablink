@@ -52,3 +52,39 @@ final class VideoProfile {
         return false;
     }
 }
+
+// Tablet reports one application round trip per half second. Only the stream
+// thread updates this state. No change in resolution, codec or frame cadence.
+final class HotspotRate {
+    private final int ceiling,floor;
+    private int rate,slow,good,blocked;
+    private long previous=-1,holdUntil;
+    HotspotRate(int selected){
+        ceiling=rate=selected;
+        floor=Math.min(12,selected);
+    }
+    int current(){return rate;}
+    void writeTime(long ms){
+        // Saturated writes matter only when the tablet also observes delay.
+        if(ms>=22)blocked++;
+    }
+    void sample(long now,int tripMs){
+        if(previous<0||now-previous>2500){
+            slow=good=blocked=0;
+        }
+        previous=now;
+        boolean congested=tripMs>=45||(tripMs>=28&&blocked>=3);
+        blocked=0;
+        if(now<holdUntil)return;
+        slow=congested?slow+1:0;
+        good=tripMs<=24?good+1:0;
+        if(slow>=2){
+            rate=Math.max(floor,rate*4/5);
+            holdUntil=now+1500;
+            slow=good=0;
+        }else if(good>=6){
+            rate=Math.min(ceiling,rate+Math.max(2,ceiling/10));
+            good=0;
+        }
+    }
+}

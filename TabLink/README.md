@@ -1,7 +1,12 @@
-# TabLink 1.27
+# TabLink 1.28
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
+
+## Hotspot performance
+Choose Hotspot on the tablet. With both devices on 1.28 the phone starts at the selected quality and lowers bitrate if repeated round trips are slow, then increases it gradually after sustained low delay. The ceiling is the initial bitrate. USB and Use IP retain their fixed rates. Stream details shows target bitrate, received throughput and application round trip separately. Round trip includes stream queueing and is not total input latency.
+
+On the phone use Session settings → Video quality to select a fixed rate or return to Auto · hotspot. Reconnecting resets this override.
 
 ## Wireless picture
 With Extra wireless detail enabled on the phone, Sharp starts at 40 Mbps and Game at 28 Mbps. Battery saver and the other quality levels retain their rates. If Wi-Fi struggles, disable Extra wireless detail or lower the live bitrate in Session settings.

@@ -8,6 +8,44 @@ class QualityTest {
     }
 
     public static void main(String[] args) throws Exception {
+        HotspotRate wifiRate=new HotspotRate(40);
+        wifiRate.sample(0,10);
+        wifiRate.sample(500,160);
+        wifiRate.sample(1000,8);
+        assert wifiRate.current()==40; // isolated spikes
+        wifiRate.sample(1500,60);
+        wifiRate.sample(2000,50);
+        assert wifiRate.current()==32;
+        wifiRate.sample(2500,80);
+        wifiRate.sample(3000,100);
+        assert wifiRate.current()==32; // cooldown
+        for(int i=7;i<19;i++)wifiRate.sample(i*500,10);
+        assert wifiRate.current()==40;
+        for(int i=19;i<=20;i++){
+            for(int j=0;j<3;j++)wifiRate.writeTime(26);
+            wifiRate.sample(i*500,32);
+        }
+        assert wifiRate.current()==32;
+        for(int peak:new int[]{4,8,18,28,40}){
+            HotspotRate limited=new HotspotRate(peak);
+            for(int i=0;i<80;i++)limited.sample(i*500,80);
+            assert limited.current()==Math.min(12,peak);
+            for(int i=80;i<180;i++)limited.sample(i*500,11);
+            assert limited.current()==peak;
+        }
+        ByteArrayOutputStream bytesOut=new ByteArrayOutputStream();
+        DataOutputStream probes=new DataOutputStream(bytesOut);
+        Wire.probe(probes,42,1,-1);
+        Wire.probe(probes,42,2,66);
+        Wire.touch(probes,42,new Wire.Touch(Wire.KEEPALIVE,0));
+        DataInputStream feedback=input(bytesOut);
+        assert Wire.readTouch(feedback,42).action==Wire.PING;
+        Wire.Touch report=Wire.readTouch(feedback,42);
+        assert report.trip==66&&report.stamp==2&&report.action==Wire.HOTSPOT;
+        assert Wire.readTouch(feedback,42).action==Wire.KEEPALIVE;
+        assert !Wire.hasFeedback(new byte[0],0);
+        assert Wire.hasFeedback(new byte[]{1,40,1},3);
+        System.out.println("Hotspot congestion, isolated spikes, recovery, quality limits and feedback compatibility passed");
         long id = Wire.AUDIO_PEER | 0xaabbccddL;
         for (boolean native60 : new boolean[]{false, true}) {
             ByteArrayOutputStream data = new ByteArrayOutputStream();

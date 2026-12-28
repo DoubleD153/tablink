@@ -63,12 +63,13 @@ final class PhoneControls {
         nextCheck=0;
     }
     private void chooseRate() {
-        int[] targets = {4,8,18,28,40};
+        int[] targets = Host.usingHotspot()?new int[]{0,4,8,18,28,40}:new int[]{4,8,18,28,40};
+        int current=Host.automatic()?0:Host.videoRate;
         String[] labels = new String[targets.length];
         int selected = -1;
         for (int i = 0; i < targets.length; i++) {
-            labels[i] = targets[i] + " Mbps";
-            if (targets[i] == Host.videoRate) selected = i;
+            labels[i] = targets[i]==0?"Auto · hotspot":targets[i] + " Mbps";
+            if (targets[i] == current) selected = i;
         }
         new AlertDialog.Builder(activity).setTitle("Bitrate for this session")
                 .setOnKeyListener((dialog,key,event)->activity.blockPad(event))

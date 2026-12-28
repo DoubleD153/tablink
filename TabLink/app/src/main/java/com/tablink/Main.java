@@ -478,7 +478,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.27");
+    section(options,"TABLINK   /   1.28");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -896,10 +896,11 @@ public class Main extends Activity {
             long nextPing=0;
             while(socket==session){
                 if(session.radio!=null&&SystemClock.elapsedRealtime()>=nextPing){
-                    Wire.ping(session.out,id,System.nanoTime());
-                    nextPing=SystemClock.elapsedRealtime()+1000;
+                    Wire.probe(session.out,id,System.nanoTime(),session.hotspotTrip);
+                    nextPing=SystemClock.elapsedRealtime()+(session.hotspot()?500:1000);
                 }
                 Wire.Touch t=queue.poll(500,java.util.concurrent.TimeUnit.MILLISECONDS);
+                if(t==null&&session.hotspot())continue; // The next probe is also a heartbeat.
                 Wire.touch(session.out,id,t!=null?t:new Wire.Touch(Wire.KEEPALIVE,0));
             }
         }catch(IOException|InterruptedException e){
@@ -1038,7 +1039,16 @@ public class Main extends Activity {
             Wire packet=new Wire(in,id,storage);
             if(packet.flags==Wire.PONG&&s.radio!=null){
                 long delta=System.nanoTime()-packet.pts;
-                if(delta>=0)trip="Wi-Fi round trip • "+Math.round(delta/1e6)+" ms\n";
+                if(delta>=0){
+                    int ms=(int)Math.min(15000,Math.round(delta/1e6));
+                    String mode="";
+                    if(s.hotspot()&&Wire.hasFeedback(packet.data,packet.length)){
+                        s.hotspotTrip=ms;
+                        if(packet.data[2]!=0)mode="Hotspot • "+(packet.data[1]&255)+" Mbps target • "+
+                                (packet.data[2]==1?"Auto":"Fixed")+"\n";
+                    }
+                    trip=mode+"Wi-Fi round trip • "+ms+" ms\n";
+                }
                 continue;
             }
             if(packet.flags==Wire.PANEL_NOTE || packet.flags==Wire.PANEL_ERROR){
@@ -1133,7 +1143,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.27").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.28").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

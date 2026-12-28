@@ -119,11 +119,21 @@ final class Wire {
     }
     // Tablet to phone, after the handshake. Coordinates are fractions of the video frame.
     static final int INPUT=0x544c3a01, KEEPALIVE=-1, MAX_POINTERS=10;
-    static final int PING=-2,PONG=0x544c4706;
+    static final int PING=-2,HOTSPOT=-3,PONG=0x544c4706;
     static void ping(DataOutputStream out,long id,long stamp)throws IOException{
         mark(out,INPUT,id);out.writeInt(PING);out.writeInt(0);out.writeLong(stamp);out.flush();
     }
+    // Empty PONG in older releases means the other side only understands PING.
+    static void probe(DataOutputStream out,long id,long stamp,int trip)throws IOException{
+        if(trip<0){ping(out,id,stamp);return;}
+        mark(out,INPUT,id);out.writeInt(HOTSPOT);out.writeInt(0);
+        out.writeLong(stamp);out.writeInt(Math.min(15000,trip));out.flush();
+    }
+    static boolean hasFeedback(byte[] data,int length){
+        return length==3&&data[0]==1;
+    }
     static final class Touch {
+        int trip=-1;
         long stamp;
         final int action;
         final int[] ids;
@@ -141,9 +151,13 @@ final class Wire {
         int action=in.readInt(),count=in.readInt();
         if(count<0||count>MAX_POINTERS)throw new IOException("Invalid touch packet");
         Touch t=new Touch(action,count);
-        if(action==PING){
+        if(action==PING||action==HOTSPOT){
             if(count!=0)throw new IOException("Invalid ping");
             t.stamp=in.readLong();
+            if(action==HOTSPOT){
+                t.trip=in.readInt();
+                if(t.trip<0||t.trip>15000)throw new IOException("Invalid round trip");
+            }
         }
         for(int i=0;i<count;i++){
             t.ids[i]=in.readInt();t.x[i]=in.readFloat();t.y[i]=in.readFloat();
