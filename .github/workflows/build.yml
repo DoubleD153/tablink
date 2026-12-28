@@ -36,8 +36,8 @@ jobs:
       - name: Check streaming and display logic
         working-directory: TabLink
         run: |
-          javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch}.java tests/*.java
-          for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest; do
+          javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch,UdpVideo}.java tests/*.java
+          for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest UdpTest; do
             java -ea -cp out com.tablink.$t
           done
 

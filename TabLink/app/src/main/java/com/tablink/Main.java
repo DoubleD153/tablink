@@ -319,6 +319,7 @@ public class Main extends Activity {
  private boolean wirelessMode,pairThisSession;
  private String phoneAddress="";
  private volatile String trip="";
+ private interface VideoFeed{void accept(byte[] data,int length,long pts,int flags,long arrived)throws Exception;}
  private static long armedUntil;
  private boolean armed(){return SystemClock.elapsedRealtime()<armedUntil;}
  private void wirelessMenu(){
@@ -467,6 +468,8 @@ public class Main extends Activity {
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
         toggle("Smooth hotspot motion","hotspotPacing",true);
+        toggle("Experimental UDP video (wireless)","udpVideo",false);
+        label(options,"A lost packet no longer holds up the video behind it. Picture quality settings stay the same. Reconnect to apply.",13,0xffbed1df);
         label(options,"Space out frames after small Wi-Fi delays. Adds up to 14 ms of scheduled wait. Reconnect to apply.",13,0xffbed1df);
         toggle("Faster hotspot video","quickHotspot",true);
         label(options,"Limit hotspot video to 1600 pixels wide to reduce delay. Turn off and reconnect for full resolution.",13,0xffbed1df);
@@ -482,7 +485,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.31");
+    section(options,"TABLINK   /   1.32");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -939,6 +942,7 @@ public class Main extends Activity {
     Upscale filter=null;
     Thread rendering=null;
     HotspotReader reader=null;
+    UdpVideo.Receiver udp=null;
     java.util.concurrent.atomic.AtomicBoolean shown=new java.util.concurrent.atomic.AtomicBoolean();
     java.util.concurrent.atomic.AtomicReference<Exception> failure=new java.util.concurrent.atomic.AtomicReference<>();
     String stage=s.radio!=null?"Wireless DeX":"Opening USB";
@@ -960,6 +964,7 @@ public class Main extends Activity {
             try{quick=VideoDecoder.supports60(1600,nativeSize?1000:900);}
             catch(RuntimeException unsupported){quick=false;}
         }
+        if(s.radio!=null&&prefs.getBoolean("udpVideo",false))s.out.writeInt(Wire.UDP);
         if(s.hotspot())s.out.writeInt(Wire.COMPACT);
         if(quick)Wire.quickHello(s.out,id,nativeSize);
         else Wire.hello(s.out,id,nativeSize,pair);
@@ -1057,12 +1062,53 @@ public class Main extends Activity {
         boolean lowDelayHeader=!conservative && prefs.getBoolean("fastHeader",true);
         headerInfo=lowDelayHeader?"Video header • waiting":"Video header • unchanged (low-delay off)";
         String panelStatus="";
-        boolean received=false;long lastSound=0,firstAudio=0;boolean silentNotice=false;
-        long sampleStart=SystemClock.elapsedRealtime(),videoBytes=0;
-        int pictures=0;
+        long lastSound=0,firstAudio=0;boolean silentNotice=false;
+        final java.util.concurrent.atomic.AtomicBoolean received=new java.util.concurrent.atomic.AtomicBoolean();
+        final long[] rate={SystemClock.elapsedRealtime(),0,0}; // sample start, bytes, pictures
+        final MediaCodec input=decoder;
+        final boolean measureFeed=reader!=null;
+        // Used by one thread at a time: this loop for TCP, or the UDP feeder.
+        final VideoFeed feed=(data,length,pts,flags,arrived)->{
+            boolean picture=(flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0;
+            rate[1]+=length;
+            if(picture){rate[2]++;meter.received(pts,arrived);}
+            long now=SystemClock.elapsedRealtime();
+            long elapsed=now-rate[0];
+            if(elapsed>=1000){
+                videoStats=String.format(java.util.Locale.US,"Receiving %.1f Mbps • %.0f fps",
+                        rate[1]*0.008/elapsed,rate[2]*1000.0/elapsed);
+                rate[0]=now;rate[1]=0;rate[2]=0;
+            }
+            int idx;
+            long until=SystemClock.elapsedRealtime()+3000;
+            while((idx=input.dequeueInputBuffer(10000))<0){
+                if(socket!=s)return;
+                if(failure.get()!=null)throw failure.get();
+                if(SystemClock.elapsedRealtime()>until)throw new IOException("Decoder input stalled");
+            }
+            if(measureFeed)meter.inputDelay(arrived,System.nanoTime());
+            byte[] payload=data;
+            int payloadLength=length;
+            if(lowDelayHeader){
+                SpsPatch.Result header=SpsPatch.apply(payload,payloadLength);
+                payload=header.data;
+                payloadLength=header.length;
+                if(header.state==SpsPatch.ADDED)headerInfo="Video header • low-delay limit added";
+                else if(header.state==SpsPatch.TIGHTENED)headerInfo="Video header • low-delay limit tightened";
+                else if(header.state==SpsPatch.ALREADY && headerInfo.endsWith("waiting"))headerInfo="Video header • phone already sets low delay";
+                else if(header.state==SpsPatch.UNREADABLE)headerInfo="Video header • unreadable, unchanged";
+            }
+            java.nio.ByteBuffer buf=input.getInputBuffer(idx);
+            buf.clear();
+            if(buf.remaining()<payloadLength)throw new IOException("Frame exceeds decoder capacity. Try 720p.");
+            buf.put(payload,0,payloadLength);
+            if(picture)meter.submit(pts,System.nanoTime());
+            input.queueInputBuffer(idx,0,payloadLength,pts,flags);
+            if(picture)received.set(true);
+        };
         long start=SystemClock.elapsedRealtime();
         while(socket==s){
-            stage=received?"Reading video":"Waiting for first video packet";
+            stage=received.get()?"Reading video":"Waiting for first video packet";
             Wire packet=reader==null?new Wire(in,id,storage):reader.next();
             long arrived=reader==null?System.nanoTime():packet.arrivalNs;
             if(packet.flags==Wire.WRITE_TIME&&reader!=null){
@@ -1126,51 +1172,27 @@ public class Main extends Activity {
                 sizeFromPhone(s,packet.pts);
                 continue;
             }
-            stage="Decoder input";
-            if(packet.length>0){
-                videoBytes+=packet.length;
-                if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
-                    pictures++;
-                    meter.received(packet.pts,arrived);
+            if(packet.flags==Wire.UDP_OFFER&&s.radio!=null&&udp==null){
+                try{
+                    udp=new UdpVideo.Receiver(s.radio.datagrams(),s.radio.peer(),packet.data);
+                    final UdpVideo.Receiver link=udp;
+                    udp.start(frame->{
+                        meter.transport=link.assembler.summary();
+                        feed.accept(frame.data,frame.data.length,frame.pts,
+                                frame.key?MediaCodec.BUFFER_FLAG_KEY_FRAME:0,frame.arrivalNs);
+                    },error->{failure.set(error);s.close();});
+                }catch(IOException unavailable){
+                    // The phone falls back to the secure connection when it hears nothing.
+                    android.util.Log.i("TabLink","UDP unavailable",unavailable);
                 }
-                long now=SystemClock.elapsedRealtime();
-                long elapsed=now-sampleStart;
-                if(elapsed>=1000){
-                    videoStats=String.format(java.util.Locale.US,"Receiving %.1f Mbps • %.0f fps",
-                            videoBytes*0.008/elapsed,pictures*1000.0/elapsed);
-                    sampleStart=now;videoBytes=0;pictures=0;
-                }
-                int idx;
-                long until=SystemClock.elapsedRealtime()+3000;
-                while((idx=decoder.dequeueInputBuffer(10000))<0){
-                    if(socket!=s)return;
-                    if(failure.get()!=null)throw failure.get();
-                    if(SystemClock.elapsedRealtime()>until)throw new IOException("Decoder input stalled");
-                }
-                if(reader!=null)meter.inputDelay(arrived,System.nanoTime());
-                byte[] payload=packet.data;
-                int payloadLength=packet.length;
-                if(lowDelayHeader){
-                    SpsPatch.Result header=SpsPatch.apply(payload,payloadLength);
-                    payload=header.data;
-                    payloadLength=header.length;
-                    if(header.state==SpsPatch.ADDED)headerInfo="Video header • low-delay limit added";
-                    else if(header.state==SpsPatch.TIGHTENED)headerInfo="Video header • low-delay limit tightened";
-                    else if(header.state==SpsPatch.ALREADY && headerInfo.endsWith("waiting"))headerInfo="Video header • phone already sets low delay";
-                    else if(header.state==SpsPatch.UNREADABLE)headerInfo="Video header • unreadable, unchanged";
-                }
-                java.nio.ByteBuffer buf=decoder.getInputBuffer(idx);
-                buf.clear();
-                if(buf.remaining()<payloadLength)throw new IOException("Frame exceeds decoder capacity. Try 720p.");
-                buf.put(payload,0,payloadLength);
-                if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)meter.submit(packet.pts,System.nanoTime());
-                decoder.queueInputBuffer(idx,0,payloadLength,packet.pts,packet.flags);
-                if((packet.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)received=true;
+                continue;
             }
+            stage="Decoder input";
+            if(packet.length>0)feed.accept(packet.data,packet.length,packet.pts,packet.flags,arrived);
             stage="Decoder output";
             if(failure.get()!=null)throw failure.get();
             if(!shown.get()&&SystemClock.elapsedRealtime()-start>15000){
-                stage=received?"Video arrived but decoder returned no picture":"Connected but no encoded frames";
+                stage=received.get()?"Video arrived but decoder returned no picture":"Connected but no encoded frames";
                 throw new IOException(panelStatus.isEmpty()?"Check host status":panelStatus);
             }
         }
@@ -1179,9 +1201,10 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.31").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.32").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
+        if(udp!=null)udp.close();
         if(reader!=null)reader.close();
         if(playback!=null)playback.close();
         if(rendering!=null){

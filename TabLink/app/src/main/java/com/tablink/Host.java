@@ -106,6 +106,7 @@ public class Host extends Service {
  // Drains what the tablet sends. Keeps reading even with no sink so the tablet never blocks.
  static volatile boolean wireless;
  private boolean pairing;
+ private volatile UdpVideo.Sender udp;
  private void readTouches(Direct source,long id){
     source.readsAlive=false;
     Thread reader=new Thread(()->{
@@ -370,6 +371,20 @@ public class Host extends Service {
         long last=SystemClock.elapsedRealtime();
         boolean first=true;
         Wire.Scratch storage=new Wire.Scratch();
+        if(wireless&&receiver.udp){
+            UdpVideo.Sender candidate=null;
+            try{
+                candidate=new UdpVideo.Sender();
+                udp=candidate;
+                Wire.send(out,id,candidate.offer(),Wire.UDP_OFFER,0);
+                if(!candidate.await(link.radio.peer(),2000)){candidate.close();udp=null;}
+            }catch(IOException unavailable){
+                if(candidate!=null)candidate.close();
+                udp=null;
+                android.util.Log.i("TabLink","UDP unavailable, using TCP",unavailable);
+            }
+        }
+        long keyAt=0;byte[] config=new byte[0];
         long maxSend=0,reportAt=SystemClock.elapsedRealtime()+1000;
         long sentSize=0;String sentNote="";
         while(running){
@@ -381,6 +396,13 @@ public class Host extends Service {
             if(current!=0 && sentSize!=current){
                 Wire.send(out,id,new byte[0],Wire.GEOMETRY,current);
                 sentSize=current;
+            }
+            if(udp!=null&&udp.takeKeyRequest()&&SystemClock.elapsedRealtime()>=keyAt){
+                keyAt=SystemClock.elapsedRealtime()+250;
+                Bundle sync=new Bundle();
+                sync.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);
+                encoder.setParameters(sync);
+                if(hotspot&&requestedRate==0)controller.lost(SystemClock.elapsedRealtime());
             }
             applyRate();
             Playback next=playback;
@@ -414,7 +436,15 @@ public class Host extends Service {
                 }finally{encoder.releaseOutputBuffer(n,false);}
                 if(data!=null){
                     long startWrite=hotspot?SystemClock.elapsedRealtime():-1;
-                    Wire.send(out,id,data,info.size,info.flags,info.presentationTimeUs);
+                    if(udp==null)Wire.send(out,id,data,info.size,info.flags,info.presentationTimeUs);
+                    else if((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0)
+                        config=java.util.Arrays.copyOf(data,info.size);
+                    else if((info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0){
+                        // Every keyframe carries its own header, so it can restart the picture alone.
+                        byte[] whole=java.util.Arrays.copyOf(config,config.length+info.size);
+                        System.arraycopy(data,0,whole,config.length,info.size);
+                        udp.send(whole,whole.length,info.presentationTimeUs,true);
+                    }else udp.send(data,info.size,info.presentationTimeUs,false);
                     if(startWrite>=0){
                         long now=SystemClock.elapsedRealtime();
                         long elapsed=now-startWrite;
@@ -425,7 +455,8 @@ public class Host extends Service {
                             maxSend=0;reportAt=now+1000;
                         }
                     }
-                    last=SystemClock.elapsedRealtime();
+                    // Over UDP the secure link still needs its own keepalives.
+                    if(udp==null)last=SystemClock.elapsedRealtime();
                     if(independent&&(info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)frameCount++;
                     if(first && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
                         first=false;
@@ -493,6 +524,8 @@ public class Host extends Service {
  }
  void closeSockets(){
     if(link!=null)link.close();
+    UdpVideo.Sender video=udp;
+    if(video!=null)video.close();
  }
  public void onDestroy(){
     destroyed=true;active=false;stopPanel();
