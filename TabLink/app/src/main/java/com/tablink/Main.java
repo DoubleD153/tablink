@@ -316,7 +316,7 @@ public class Main extends Activity {
     if(!Wireless.paired(this)){
         if(armed()){armedUntil=0;return;}
         new AlertDialog.Builder(this).setTitle("Pair over USB")
-            .setMessage("Unplug the cable. Tap Pair on both devices, then connect them directly within two minutes. Only pair a tablet you trust to view and control DeX.")
+            .setMessage("Update both devices to 1.26 or later. Unplug the cable. Tap Pair on both devices, then connect them directly within two minutes. Only pair a tablet you trust to view and control DeX.")
             .setPositiveButton("Pair",(d,w)->{
                 if(!busy&&!Host.active&&!watching){
                     armedUntil=SystemClock.elapsedRealtime()+120000;
@@ -465,7 +465,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.25");
+    section(options,"TABLINK   /   1.26");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -938,7 +938,7 @@ public class Main extends Activity {
             in.mark(16);
             int marker=in.readInt();in.reset();
             if(marker==Wire.OFFER)Wireless.pair(this,s,id,true);
-            else Wireless.notice(this,"Pairing skipped. Choose Pair on the phone too.");
+            else Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         }
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
@@ -1115,7 +1115,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.25").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.26").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

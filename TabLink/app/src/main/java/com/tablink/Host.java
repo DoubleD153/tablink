@@ -308,7 +308,7 @@ public class Host extends Service {
         long id=receiver.id;
         if(!running)return;
         if(pairing&&receiver.pair)Wireless.pair(this,link,id,false);
-        else if(pairing)Wireless.notice(this,"Pairing skipped. Choose Pair on the tablet too.");
+        else if(pairing)Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         DataOutputStream out=link.out;
         VideoProfile profile=new VideoProfile(quality,shape,independent,receiver.native60);
         try{startEncoder(profile);}

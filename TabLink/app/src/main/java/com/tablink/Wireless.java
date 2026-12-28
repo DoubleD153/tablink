@@ -17,8 +17,8 @@ import javax.net.ssl.*;
 
 final class Wireless implements Closeable {
     private static final int PORT=48577;
-    private static final String ALIAS="tablink.wireless.v1";
-    private static SharedPreferences prefs(Context c){return c.getSharedPreferences("wireless",0);}
+    private static final String ALIAS="tablink.wireless.v2";
+    private static SharedPreferences prefs(Context c){return c.getSharedPreferences("wireless_v2",0);}
     static boolean paired(Context c){return prefs(c).contains("peer");}
     static void forget(Context c){prefs(c).edit().clear().apply();}
 
@@ -30,7 +30,9 @@ final class Wireless implements Closeable {
             KeyPairGenerator gen=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
             gen.initialize(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
                     .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
-                    .setDigests("SHA-256","SHA-384","SHA-512")
+                    // Conscrypt hashes the TLS transcript before asking Android Keystore to sign.
+                    .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,
+                            KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
                     .setCertificateNotAfter(new Date(System.currentTimeMillis()+20L*365*86400000))
                     .build());
             gen.generateKeyPair();
@@ -42,7 +44,12 @@ final class Wireless implements Closeable {
     }
     static void pair(Context c,Direct usb,long id,boolean tablet)throws Exception{
         if(usb.radio!=null||paired(c))throw new IOException("Forget the old pairing before pairing by cable");
-        byte[] peer=CableTrust.exchange(usb.in,usb.out,id,tablet,identity(true).getCertificate().getEncoded());
+        KeyStore.PrivateKeyEntry local=identity(true);
+        try{CableTrust.checkSigner(local);}
+        catch(GeneralSecurityException e){
+            throw new IOException("Android TLS signing check failed • "+CableTrust.reason(e),e);
+        }
+        byte[] peer=CableTrust.exchange(usb.in,usb.out,id,tablet,local.getCertificate().getEncoded());
         if(!prefs(c).edit().putString("peer",Base64.encodeToString(peer,Base64.NO_WRAP)).commit())
             throw new IOException("Could not save wireless pairing");
         notice(c,"Wireless paired. Disconnect USB to use Wi-Fi.");
@@ -107,6 +114,7 @@ final class Wireless implements Closeable {
         SSLContext context=CableTrust.context(new CableTrust.Keys(identity(false)),Base64.decode(pin,Base64.NO_WRAP));
         InetAddress destination=tablet?target(c):null;
         long until=SystemClock.elapsedRealtime()+(tablet?25000:90000);
+        String lastFailure=null;
         try{
             if(!tablet){
                 listener=new ServerSocket();
@@ -137,10 +145,15 @@ final class Wireless implements Closeable {
                     boost(c);
                     return tls;
                 }catch(IOException e){
+                    String localIp=transport.getLocalAddress().getHostAddress();
                     transport.close();
-                    if(tablet)throw new IOException("Could not authenticate phone. Check address and USB pairing.",e);
+                    lastFailure=CableTrust.reason(e);
+                    if(tablet)throw new IOException("Secure connection to "+destination.getHostAddress()+" failed • "+lastFailure,e);
+                    if(!closed&&c instanceof Host)((Host)c).status("Waiting for paired tablet…\nPhone IP  "+
+                            localIp+"\nLast connection • "+lastFailure);
                 }
             }
+            if(lastFailure!=null)throw new IOException("Secure connection failed • "+lastFailure);
             throw new IOException(tablet?"No phone at "+destination.getHostAddress()+". Start Wireless DeX on the phone and check Wi-Fi.":"No paired tablet connected. Check Wi-Fi and retry.");
         }finally{if(listener!=null)listener.close();}
     }

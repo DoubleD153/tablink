@@ -88,7 +88,7 @@ final class Wire {
         if(native60)out.writeInt(NATIVE_60);
         hello(out,id);
     }
-    static final int PAIR=0x544c4701,PAIR_NATIVE=0x544c4702,OFFER=0x544c4703,ACCEPT=0x544c4704,DONE=0x544c4705;
+    static final int PAIR=0x544c4801,PAIR_NATIVE=0x544c4802,OFFER=0x544c4703,ACCEPT=0x544c4704,DONE=0x544c4705;
     static void hello(DataOutputStream out,long id,boolean native60,boolean pair)throws IOException{
         if(pair){out.writeInt(native60?PAIR_NATIVE:PAIR);hello(out,id);}
         else hello(out,id,native60);
@@ -209,6 +209,27 @@ final class CableTrust {
             expect(in,Wire.DONE,id);
         }else{Wire.mark(out,Wire.DONE,id);out.flush();}
         return peer;
+    }
+    // Exercise the same pre-hashed EC signing operation Android TLS needs, locally.
+    static void checkSigner(KeyStore.PrivateKeyEntry device)throws GeneralSecurityException{
+        byte[] challenge=new byte[32];
+        new SecureRandom().nextBytes(challenge);
+        Signature signer=Signature.getInstance("NONEwithECDSA");
+        signer.initSign(device.getPrivateKey());
+        signer.update(challenge);
+        byte[] proof=signer.sign();
+        Signature verifier=Signature.getInstance("NONEwithECDSA");
+        verifier.initVerify(device.getCertificate().getPublicKey());
+        verifier.update(challenge);
+        if(!verifier.verify(proof))throw new SignatureException("Signing key and certificate differ");
+    }
+    static String reason(Throwable error){
+        Throwable cause=error;
+        for(int i=0;i<8&&cause.getCause()!=null&&cause.getCause()!=cause;i++)cause=cause.getCause();
+        String detail=cause.getMessage();
+        String label=cause.getClass().getSimpleName();
+        if(detail==null||detail.trim().isEmpty())return label;
+        return label+" • "+detail.substring(0,Math.min(200,detail.length())).replace('\n',' ');
     }
     static SSLContext context(KeyManager key,byte[] pin)throws GeneralSecurityException{
         X509TrustManager trust=new X509TrustManager(){

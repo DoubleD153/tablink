@@ -38,6 +38,20 @@ class ConnectTest {
  }
  static void radio()throws Exception{
     KeyStore.PrivateKeyEntry phone=device("phone"),tab=device("tablet");
+    CableTrust.checkSigner(phone);
+    CableTrust.checkSigner(tab);
+    boolean failed=false;
+    try{CableTrust.checkSigner(new KeyStore.PrivateKeyEntry(phone.getPrivateKey(),tab.getCertificateChain()));}
+    catch(SignatureException expected){failed=true;}
+    assert failed;
+    assert CableTrust.reason(new IOException("handshake",new IOException("pin mismatch"))).contains("pin mismatch");
+    ByteArrayOutputStream legacy=new ByteArrayOutputStream();
+    DataOutputStream hello=new DataOutputStream(legacy);
+    hello.writeInt(0x544c4702);
+    Wire.hello(hello,42);
+    Wire.Receiver old=Wire.receiver(new DataInputStream(new ByteArrayInputStream(legacy.toByteArray())));
+    assert !old.pair&&old.id==42;
+    System.out.println("Prehashed EC signing, mismatched key rejection, nested errors and legacy pairing isolation passed");
     byte[] a=phone.getCertificate().getEncoded(),b=tab.getCertificate().getEncoded();
     try(ServerSocket listener=new ServerSocket(0,1,InetAddress.getLoopbackAddress());
         Socket x=new Socket(listener.getInetAddress(),listener.getLocalPort());Socket y=listener.accept()){

@@ -1,6 +1,8 @@
-# TabLink 1.25
+# TabLink 1.26
 
 ## Wireless DeX preview
+Version 1.26 uses a new Android Keystore identity for TLS. Pair again once on both devices, even if 1.25 already showed a pairing confirmation. The old pin is ignored. Each device checks pre-hashed signing locally before exchanging certificates.
+
 Update both devices. With USB disconnected, select **Pair wireless via USB → Pair** on each, then connect them directly within two minutes. Check for the paired notice on both. End the session and unplug. To replace a pairing use Settings → Forget wireless pairing on both devices.
 
 Start Shizuku, enable the phone hotspot (prefer 5 GHz), and join it from the tablet. Start **Wireless DeX** on the phone, then **Wireless DeX → Hotspot** on the tablet. Alternatively join the same private Wi-Fi and use **Use IP** with the phone's displayed Wi-Fi address. Guest network isolation can block connections. Only private IPv4 is supported.
