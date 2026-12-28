@@ -112,6 +112,17 @@ final class Wireless implements Closeable {
         try{current.setSendBufferSize(HotspotRate.sendBuffer(rate));}
         catch(SocketException ignored){/* Socket sizing is only a hint. */}
     }
+    java.net.InetAddress peer(){
+        Socket current=transport;
+        return current==null?null:current.getInetAddress();
+    }
+    /** A UDP socket on the same Wi-Fi network as the secure connection (tablet only). */
+    DatagramSocket datagrams()throws IOException{
+        DatagramSocket socket=new DatagramSocket();
+        try{if(wifi!=null)wifi.bindSocket(socket);}
+        catch(IOException e){socket.close();throw e;}
+        return socket;
+    }
     private void check()throws IOException{if(closed)throw new IOException("Cancelled");}
     SSLSocket open(Context c)throws Exception{
         boolean tablet=address!=null;

@@ -6,6 +6,7 @@ import java.util.Arrays;
 // Count skips separately. Never subtract a phone timestamp from a tablet clock.
 final class DecodeStats {
     volatile String mode="Standard";
+    volatile String transport="";
     private final long[] pts=new long[64],submitted=new long[64],samples=new long[120];
     private int cursor,skipped,count,next;
     private volatile int pending;
@@ -61,7 +62,7 @@ final class DecodeStats {
             long p95=recent[(recent.length*95-1)/100];
             result="Tablet decode "+ms(sum/recent.length)+" ms avg · "+ms(p95)+" ms p95";
         }
-        return mode+"\n"+result+" • "+drops+" skipped total"+
+        return mode+"\n"+result+" • "+drops+" skipped total"+(transport.isEmpty()?"":"\n"+transport)+
             (hotspot?"\n"+gaps.summary(System.nanoTime())+(smoothed?" · paced":" · direct")+
                     "\n5 s peak · phone send "+writes.peak(System.nanoTime())+" · tablet feed "+feeds.peak(System.nanoTime()):"");
     }

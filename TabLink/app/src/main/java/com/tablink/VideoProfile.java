@@ -78,6 +78,13 @@ final class HotspotRate {
     static int sendBuffer(int mbps){
         return Math.max(49152,Math.min(65536,mbps*2048));
     }
+    // UDP lost a picture for good: step down once, then let good readings restore it.
+    void lost(long now){
+        if(now<holdUntil)return;
+        rate=Math.max(floor,rate*4/5);
+        holdUntil=now+2000;
+        slow=good=0;
+    }
     void writeTime(long ms){
         // Saturated writes matter only when the tablet also observes delay.
         if(ms>=22)blocked++;

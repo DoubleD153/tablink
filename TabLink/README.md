@@ -1,4 +1,4 @@
-# TabLink 1.31
+# TabLink 1.32
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
@@ -19,6 +19,11 @@ Choose Hotspot on the tablet. Faster hotspot video defaults on for compatible ha
 Auto reduces bitrate after repeated slow readings and restores it gradually up to the selected quality. It can now reach 8 Mbps under congestion, or stay at 4 Mbps for Fast. The phone requests a smaller socket send buffer during hotspot sessions. USB and Use IP retain their fixed rates. Stream round trip includes application queueing and shows the latest, average and peak over up to 20 samples. It is separate from tablet decoder timing.
 
 On the phone use Session settings → Video quality to select a fixed rate or return to Auto · hotspot. Reconnecting resets this override.
+
+## Experimental UDP video
+On the tablet enable Settings → Experimental UDP video, then reconnect. Update both devices. Only video moves to UDP. Pairing, keys, touch and audio stay on TLS, and video falls back to TLS if UDP can't connect within two seconds. The phone sends a fresh AES-256-GCM key over TLS for each session. One lost datagram in each group of eight is rebuilt from parity (about 12% more data). Other losses are requested again. A frame still incomplete after about 80 ms is abandoned: the picture holds until a requested keyframe arrives, and Auto bitrate steps down once. Stream details reports repaired, re-asked and breaks.
+
+This helps when delay comes from TCP waiting for a lost packet. It can't remove pauses in the Wi-Fi radio itself.
 
 ## Wireless picture
 With Extra wireless detail enabled on the phone, Sharp starts at 40 Mbps and Game at 28 Mbps. Battery saver and the other quality levels retain their rates. If Wi-Fi struggles, disable Extra wireless detail or lower the live bitrate in Session settings.
@@ -76,7 +81,7 @@ Disconnect before using Settings → Check for updates. Update both devices.
 ## Checks
 Use JDK 17, Gradle 8.9 and Android SDK 35. Run gradle assembleDebug in TabLink.
     
-    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch}.java tests/*.java
-    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest; do java -ea -cp out com.tablink.$t; done
+    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch,UdpVideo}.java tests/*.java
+    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest UdpTest; do java -ea -cp out com.tablink.$t; done
 
 These local checks do not exercise Android hardware.

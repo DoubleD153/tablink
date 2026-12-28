@@ -27,6 +27,8 @@ final class Wire {
     private static final int NATIVE_60=0x544c4601, QUICK_WIDE=0x544c4901, QUICK_TABLET=0x544c4902;
     // Optional hotspot features precede the existing size prefix. Earlier readers scan past them.
     static final int COMPACT=0x544c5101,SILENCE=0x544c5102,WRITE_TIME=0x544c5103;
+    // Tablet accepts video over UDP (written before the other prefixes), and the phone's offer.
+    static final int UDP=0x544c5104,UDP_OFFER=0x544c5105;
     static final byte[] EMPTY=new byte[0];
     static void audioBlock(DataOutputStream out,long id,byte[] pcm,boolean compact)throws IOException{
         if(compact&&pcm.length==PCM_BYTES){
@@ -37,7 +39,7 @@ final class Wire {
         send(out,id,pcm,AUDIO,0);
     }
     static final class Receiver {
-        boolean compact;
+        boolean compact,udp;
         final long id;
         final boolean native60,pair,quick;
         Receiver(long id,int prefix){
@@ -48,13 +50,15 @@ final class Wire {
     }
     static Receiver receiver(DataInputStream in)throws IOException{
         long window=0;
-        int compactAt=-100;
+        int compactAt=-100,udpAt=-100;
         for(int n=0;n<2*MAX;n++){
             window=(window<<8)|in.readUnsignedByte();
             if((int)window==COMPACT)compactAt=n;
+            if((int)window==UDP)udpAt=n;
             if((int)window==HELLO){
                 Receiver r=new Receiver(in.readLong(),(int)(window>>>32));
                 r.compact=n-compactAt==4||n-compactAt==8;
+                r.udp=n-udpAt==4||n-udpAt==8||n-udpAt==12;
                 return r;
             }
         }
@@ -205,6 +209,7 @@ final class Wire {
         }
         flags=kind;
         if((flags==PANEL_NOTE||flags==PANEL_ERROR)&&len>1600)throw new IOException("Invalid panel message");
+        if(flags==UDP_OFFER && len!=UdpVideo.OFFER_BYTES)throw new IOException("Invalid UDP offer");
         if(flags==AUDIO && len!=PCM_BYTES)throw new IOException("Invalid PCM block");
         length=len;
         // Audio outlives the reader slot and must own its bytes.
