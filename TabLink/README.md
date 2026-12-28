@@ -1,4 +1,13 @@
-# TabLink USB 1.24
+# TabLink 1.25
+
+## Wireless DeX preview
+Update both devices. With USB disconnected, select **Pair wireless via USB → Pair** on each, then connect them directly within two minutes. Check for the paired notice on both. End the session and unplug. To replace a pairing use Settings → Forget wireless pairing on both devices.
+
+Start Shizuku, enable the phone hotspot (prefer 5 GHz), and join it from the tablet. Start **Wireless DeX** on the phone, then **Wireless DeX → Hotspot** on the tablet. Alternatively join the same private Wi-Fi and use **Use IP** with the phone's displayed Wi-Fi address. Guest network isolation can block connections. Only private IPv4 is supported.
+
+The phone listens on TCP 48577 for up to 90 seconds when explicitly started. The tablet tries for about 25 seconds. Devices exchange public certificates only over the trusted cable. TLS 1.3 requires both peer certificates to match those pins. The tablet's Stream details shows the latest application round trip, including queueing, separately from decoder time. It does not measure controller-to-screen latency.
+
+## USB
 
 TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
 

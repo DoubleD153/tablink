@@ -97,6 +97,8 @@ public class Host extends Service {
  static Runnable onGameStop;
  static volatile TouchSink touchSink;
  // Drains what the tablet sends. Keeps reading even with no sink so the tablet never blocks.
+ static volatile boolean wireless;
+ private boolean pairing;
  private void readTouches(Direct source,long id){
     source.readsAlive=false;
     Thread reader=new Thread(()->{
@@ -104,6 +106,10 @@ public class Host extends Service {
         try{
             while(running&&link==source){
                 Wire.Touch t=Wire.readTouch(source.in,id);
+                if(t.action==Wire.PING){
+                    if(source.radio!=null)Wire.send(source.out,id,new byte[0],Wire.PONG,t.stamp);
+                    continue;
+                }
                 TouchSink sink=touchSink;
                 if(t.action==Wire.KEEPALIVE||sink==null)continue;
                 used=sink;
@@ -112,6 +118,7 @@ public class Host extends Service {
         }catch(IOException e){
             android.util.Log.i("TabLink","Touch input ended",e);
         }finally{
+            if(source.radio!=null)source.close();
             if(used!=null)used.cancel();
         }
     },"TabLink-touch");
@@ -183,13 +190,15 @@ public class Host extends Service {
  }
  public int onStartCommand(Intent i,int f,int id){
     if(running||i==null)return START_NOT_STICKY;
+    wireless=i.getBooleanExtra("wireless",false);
+    pairing=!wireless&&i.getBooleanExtra("pair",false);
     independent=i.getBooleanExtra("independent",false);
     fps=i.getBooleanExtra("saver",false)?30:60;
     boolean audioEnabled=i.getBooleanExtra("audio",false);
     usbOnly=independent&&!audioEnabled;
     soundStatus="Audio off";videoSize="";videoRate=0;
     requestTone=false;panelNote="";frameCount=0;currentHost=this;
-    status("Starting USB…");
+    status(wireless?"Starting wireless…":"Starting USB…");
     try{
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("host","TabLink host",NotificationManager.IMPORTANCE_LOW));
@@ -219,7 +228,7 @@ public class Host extends Service {
         int shape=i.getIntExtra("shape",VideoProfile.AUTO);
         new Thread(()->stream(quality,shape),"TabLink-stream").start();
     }catch(Exception e){
-        status("Host setup • "+e+(usbOnly?" • Reconnect USB or try Extend with audio permission.":""));
+        status("Host setup • "+e+(usbOnly&&!wireless?" • Reconnect USB or try Extend with audio permission.":""));
         stopSelf();
     }
     return START_NOT_STICKY;
@@ -270,7 +279,7 @@ public class Host extends Service {
     try{
         encoder.setParameters(settings);
         videoRate=next;
-        status("Sending video over USB");
+        status(wireless?"Sending video over Wi-Fi":"Sending video over USB");
     }catch(RuntimeException ex){
         requestedRate=videoRate;
         status("Live bitrate change unavailable. Reconnect to change quality.");
@@ -280,7 +289,8 @@ public class Host extends Service {
     try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
     SoundPipe sound=null;long streamId=0;
     try{
-        link=new Direct();
+        link=new Direct(wireless?new Wireless(null):null);
+        if(wireless)status("Waiting for paired tablet…\nPhone IP  "+Wireless.addresses());
         if(!running)return;
         link.open(this);
         status("Waiting for the tablet to connect…");
@@ -288,7 +298,7 @@ public class Host extends Service {
             public void run(){
                 if(!running)return;
                 if(link.stalled()){
-                    status("Host error • USB stalled. Reconnect cable.");
+                    status(wireless?"Wireless connection stalled.":"Host error • USB stalled. Reconnect cable.");
                     stopSelf();
                 }else new Handler(getMainLooper()).postDelayed(this,1000);
             }
@@ -297,7 +307,8 @@ public class Host extends Service {
         Wire.Receiver receiver=Wire.receiver(link.in);
         long id=receiver.id;
         if(!running)return;
-        readTouches(link,id);
+        if(pairing&&receiver.pair)Wireless.pair(this,link,id,false);
+        else if(pairing)Wireless.notice(this,"Pairing skipped. Choose Pair on the tablet too.");
         DataOutputStream out=link.out;
         VideoProfile profile=new VideoProfile(quality,shape,independent,receiver.native60);
         try{startEncoder(profile);}
@@ -310,6 +321,7 @@ public class Host extends Service {
         videoSize=w+" × "+h;
         requestedRate=videoRate=profile.mbps;
         Wire.header(out,id,w,h);streamId=id;
+        readTouches(link,id);
         if(independent){
             captureSize=Wire.dimensions(w,h);
             status("Creating extended display");
@@ -372,7 +384,7 @@ public class Host extends Service {
                     if(independent&&(info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)frameCount++;
                     if(first && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
                         first=false;
-                        status("Sending video over USB");
+                        status(wireless?"Sending video over Wi-Fi":"Sending video over USB");
                     }
                 }
             }
@@ -400,7 +412,7 @@ public class Host extends Service {
                     if(firstBlock==0)firstBlock=now;
                     if(AudioProbe.audible(pcm)){
                         lastSignal=now;
-                        soundStatus="Audio • sound sent over USB";
+                        soundStatus="Audio • sound sent";
                     }else if(now-Math.max(firstBlock,lastSignal)>4000){
                         soundStatus="Audio • silent capture. Check game volume or test tablet sound.";
                     }

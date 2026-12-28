@@ -1,5 +1,12 @@
 package com.tablink;
 import java.io.*;
+import java.net.Socket;
+import java.util.Arrays;
+import javax.net.ssl.*;
+import java.security.*;
+import java.security.cert.X509Certificate;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
 final class Wire {
     // Empty packets carrying geometry remain harmless keepalives to v0.5.
     static final int AUDIO=0x544c3701, AUDIO_FAILED=0x544c3702, PCM_BYTES=1920;
@@ -20,14 +27,17 @@ final class Wire {
     private static final int NATIVE_60=0x544c4601;
     static final class Receiver {
         final long id;
-        final boolean native60;
-        Receiver(long id,boolean native60){this.id=id;this.native60=native60;}
+        final boolean native60,pair;
+        Receiver(long id,int prefix){
+            this.id=id;pair=prefix==PAIR_NATIVE||prefix==PAIR;
+            native60=prefix==NATIVE_60||prefix==PAIR_NATIVE;
+        }
     }
     static Receiver receiver(DataInputStream in)throws IOException{
         long window=0;
         for(int n=0;n<2*MAX;n++){
             window=(window<<8)|in.readUnsignedByte();
-            if((int)window==HELLO)return new Receiver(in.readLong(),(int)(window>>>32)==NATIVE_60);
+            if((int)window==HELLO)return new Receiver(in.readLong(),(int)(window>>>32));
         }
         throw new IOException("No tablet handshake. Reconnect both devices.");
     }
@@ -78,6 +88,11 @@ final class Wire {
         if(native60)out.writeInt(NATIVE_60);
         hello(out,id);
     }
+    static final int PAIR=0x544c4701,PAIR_NATIVE=0x544c4702,OFFER=0x544c4703,ACCEPT=0x544c4704,DONE=0x544c4705;
+    static void hello(DataOutputStream out,long id,boolean native60,boolean pair)throws IOException{
+        if(pair){out.writeInt(native60?PAIR_NATIVE:PAIR);hello(out,id);}
+        else hello(out,id,native60);
+    }
     static void header(DataOutputStream out,long id,int w,int h)throws IOException{
         mark(out,HEADER,id);out.writeInt(w);out.writeInt(h);out.flush();
     }
@@ -92,6 +107,7 @@ final class Wire {
     }
     static void send(DataOutputStream out,long id,byte[] data,int length,int flags,long pts)throws IOException{
         if(length<0||length>data.length||length>MAX)throw new IOException("Frame too large");
+        synchronized(out){
         mark(out,FRAME,id);
         out.writeInt(length);out.writeInt(flags);out.writeLong(pts);
         // Fill the first USB transfer instead of flushing a 28-byte header alone.
@@ -99,10 +115,16 @@ final class Wire {
         out.write(data,0,first);
         if(length>first)out.write(data,first,length-first);
         out.flush();
+        }
     }
     // Tablet to phone, after the handshake. Coordinates are fractions of the video frame.
     static final int INPUT=0x544c3a01, KEEPALIVE=-1, MAX_POINTERS=10;
+    static final int PING=-2,PONG=0x544c4706;
+    static void ping(DataOutputStream out,long id,long stamp)throws IOException{
+        mark(out,INPUT,id);out.writeInt(PING);out.writeInt(0);out.writeLong(stamp);out.flush();
+    }
     static final class Touch {
+        long stamp;
         final int action;
         final int[] ids;
         final float[] x,y;
@@ -119,6 +141,10 @@ final class Wire {
         int action=in.readInt(),count=in.readInt();
         if(count<0||count>MAX_POINTERS)throw new IOException("Invalid touch packet");
         Touch t=new Touch(action,count);
+        if(action==PING){
+            if(count!=0)throw new IOException("Invalid ping");
+            t.stamp=in.readLong();
+        }
         for(int i=0;i<count;i++){
             t.ids[i]=in.readInt();t.x[i]=in.readFloat();t.y[i]=in.readFloat();
             if(t.ids[i]<0||t.ids[i]>31||!(t.x[i]>=0&&t.x[i]<=1)||!(t.y[i]>=0&&t.y[i]<=1))
@@ -141,5 +167,69 @@ final class Wire {
         // Audio crosses threads and must own its bytes. Video is consumed synchronously.
         data=storage!=null && len>0 && flags!=AUDIO?storage.space(len):new byte[len];
         in.readFully(data,0,len);
+    }
+}
+
+/** Only the deliberately armed, physical USB connection may change the peer pin. */
+final class CableTrust {
+    // Expose only our own Android Keystore alias to JSSE.
+    static final class Keys extends X509ExtendedKeyManager {
+        static final String ALIAS="identity";
+        final KeyStore.PrivateKeyEntry key;
+        Keys(KeyStore.PrivateKeyEntry key){this.key=key;}
+        public String[] getClientAliases(String t,Principal[] p){return "EC".equals(t)?new String[]{ALIAS}:null;}
+        public String[] getServerAliases(String t,Principal[] p){return getClientAliases(t,p);}
+        public String chooseClientAlias(String[] t,Principal[] p,Socket s){return Arrays.asList(t).contains("EC")?ALIAS:null;}
+        public String chooseServerAlias(String t,Principal[] p,Socket s){return "EC".equals(t)?ALIAS:null;}
+        public String chooseEngineClientAlias(String[] t,Principal[] p,SSLEngine e){return chooseClientAlias(t,p,null);}
+        public String chooseEngineServerAlias(String t,Principal[] p,SSLEngine e){return chooseServerAlias(t,p,null);}
+        public PrivateKey getPrivateKey(String alias){return ALIAS.equals(alias)?key.getPrivateKey():null;}
+        public X509Certificate[] getCertificateChain(String alias){
+            return ALIAS.equals(alias)?new X509Certificate[]{(X509Certificate)key.getCertificate()}:null;
+        }
+    }
+    private static void write(DataOutputStream out,int type,long id,byte[] cert)throws IOException{
+        Wire.mark(out,type,id);out.writeInt(cert.length);out.write(cert);out.flush();
+    }
+    private static void expect(DataInputStream in,int type,long id)throws IOException{
+        if(in.readInt()!=type||in.readLong()!=id)throw new IOException("Pairing failed. Choose Pair on both devices before connecting USB.");
+    }
+    static byte[] exchange(DataInputStream in,DataOutputStream out,long id,boolean tablet,byte[] local)throws Exception{
+        if(!tablet)write(out,Wire.OFFER,id,local);
+        expect(in,tablet?Wire.OFFER:Wire.ACCEPT,id);
+        int length=in.readInt();
+        if(length<1||length>4096)throw new IOException("Invalid pairing certificate size");
+        byte[] peer=new byte[length];in.readFully(peer);
+        X509Certificate cert=(X509Certificate)CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(peer));
+        if(!"EC".equals(cert.getPublicKey().getAlgorithm())||!MessageDigest.isEqual(peer,cert.getEncoded())
+                ||MessageDigest.isEqual(peer,local))throw new CertificateException("Invalid peer identity");
+        if(tablet){
+            write(out,Wire.ACCEPT,id,local);
+            expect(in,Wire.DONE,id);
+        }else{Wire.mark(out,Wire.DONE,id);out.flush();}
+        return peer;
+    }
+    static SSLContext context(KeyManager key,byte[] pin)throws GeneralSecurityException{
+        X509TrustManager trust=new X509TrustManager(){
+            public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
+            private void verify(X509Certificate[] chain)throws CertificateException{
+                if(chain==null||chain.length==0||!MessageDigest.isEqual(chain[0].getEncoded(),pin))
+                    throw new CertificateException("Device does not match USB pairing");
+            }
+            public void checkClientTrusted(X509Certificate[] chain,String type)throws CertificateException{verify(chain);}
+            public void checkServerTrusted(X509Certificate[] chain,String type)throws CertificateException{verify(chain);}
+        };
+        SSLContext ctx=SSLContext.getInstance("TLSv1.3");
+        ctx.init(new KeyManager[]{key},new TrustManager[]{trust},null);
+        return ctx;
+    }
+    static void handshake(SSLSocket socket,boolean tablet)throws IOException{
+        socket.setUseClientMode(tablet);
+        socket.setEnabledProtocols(new String[]{"TLSv1.3"});
+        if(!tablet)socket.setNeedClientAuth(true);
+        socket.setSoTimeout(5000);
+        socket.startHandshake();
+        socket.setSoTimeout(15000);
     }
 }

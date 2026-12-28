@@ -1,5 +1,8 @@
 package com.tablink;
 import java.io.*;
+import javax.net.ssl.*;
+import java.security.*;
+import java.nio.file.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -20,7 +23,67 @@ class ConnectTest {
         assert connected==(tablet!=peer);
     }
  }
+ static KeyStore.PrivateKeyEntry device(String name)throws Exception{
+    Path tmp=Files.createTempDirectory("tablink-test");
+    Path file=tmp.resolve("test.p12");
+    try{
+        Process gen=new ProcessBuilder(System.getProperty("java.home")+"/bin/keytool","-genkeypair",
+            "-alias","dev","-keystore",file.toString(),"-storetype","PKCS12","-storepass","sample123",
+            "-keyalg","EC","-groupname","secp256r1","-dname","CN="+name).inheritIO().start();
+        if(gen.waitFor()!=0)throw new IOException("test identity");
+        char[] password="sample123".toCharArray();
+        KeyStore store=KeyStore.getInstance(file.toFile(),password);
+        return (KeyStore.PrivateKeyEntry)store.getEntry("dev",new KeyStore.PasswordProtection(password));
+    }finally{Files.deleteIfExists(file);Files.deleteIfExists(tmp);}
+ }
+ static void radio()throws Exception{
+    KeyStore.PrivateKeyEntry phone=device("phone"),tab=device("tablet");
+    byte[] a=phone.getCertificate().getEncoded(),b=tab.getCertificate().getEncoded();
+    try(ServerSocket listener=new ServerSocket(0,1,InetAddress.getLoopbackAddress());
+        Socket x=new Socket(listener.getInetAddress(),listener.getLocalPort());Socket y=listener.accept()){
+        x.setSoTimeout(4000);y.setSoTimeout(4000);
+        FutureTask<byte[]> f=new FutureTask<>(()->{
+            DataInputStream input=new DataInputStream(y.getInputStream());
+            Wire.Receiver r=Wire.receiver(input);
+            assert r.pair&&r.native60&&r.id==42;
+            return CableTrust.exchange(input,new DataOutputStream(y.getOutputStream()),42,false,a);
+        });
+        new Thread(f).start();
+        DataOutputStream output=new DataOutputStream(x.getOutputStream());
+        Wire.hello(output,42,true,true);
+        assert Arrays.equals(a,CableTrust.exchange(new DataInputStream(x.getInputStream()),output,42,true,b));
+        assert Arrays.equals(b,f.get(5,TimeUnit.SECONDS));
+    }
+    for(int mode=0;mode<3;mode++){
+        SSLContext server=CableTrust.context(new CableTrust.Keys(phone),mode==1?a:b);
+        SSLContext client=CableTrust.context(new CableTrust.Keys(tab),mode==2?b:a);
+        try(ServerSocket listener=new ServerSocket(0,1,InetAddress.getLoopbackAddress());
+            Socket x=new Socket(listener.getInetAddress(),listener.getLocalPort());Socket y=listener.accept()){
+            FutureTask<Boolean> f=new FutureTask<>(()->{
+                try(SSLSocket tls=(SSLSocket)server.getSocketFactory().createSocket(y,"localhost",y.getPort(),true)){
+                    CableTrust.handshake(tls,false);
+                    Wire.Touch ping=Wire.readTouch(new DataInputStream(tls.getInputStream()),42);
+                    assert ping.action==Wire.PING;
+                    Wire.send(new DataOutputStream(tls.getOutputStream()),42,new byte[0],Wire.PONG,ping.stamp);
+                    return true;
+                }catch(IOException e){return false;}
+            });
+            new Thread(f).start();
+            boolean success=false;
+            try(SSLSocket tls=(SSLSocket)client.getSocketFactory().createSocket(x,"localhost",x.getPort(),true)){
+                CableTrust.handshake(tls,true);
+                Wire.ping(new DataOutputStream(tls.getOutputStream()),42,1003);
+                Wire packet=new Wire(new DataInputStream(tls.getInputStream()),42);
+                success=packet.flags==Wire.PONG&&packet.pts==1003;
+            }catch(IOException e){if(mode==0)throw e;}
+            assert f.get(6,TimeUnit.SECONDS)==(mode==0);
+            assert success==(mode==0);
+        }
+    }
+    System.out.println("USB pairing, TLS 1.3 loopback, both pin rejections and round trip passed");
+ }
  public static void main(String[] args)throws Exception{
+    radio();
     assert Startup.galaxyMobile(0x04e8,0x6860);
     assert Startup.galaxyMobile(0x04e8,0x6866);
     assert !Startup.galaxyMobile(0x04e8,0x6863);

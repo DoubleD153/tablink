@@ -44,7 +44,7 @@ final class Direct implements Closeable {
         UsbManager manager=context.getSystemService(UsbManager.class);
         UsbAccessory[] attached=manager.getAccessoryList();
         if(attached!=null && attached.length>0 && accessory(manager)==null)
-            return "Another accessory is active. Reconnect the cable with TabLink 1.24 open on both screens.";
+            return "Another accessory is active. Reconnect the cable with TabLink 1.25 open on both screens.";
         for(UsbDevice device:manager.getDeviceList().values()){
             if(!aoa(device) && device.getVendorId()!=0x04e8)
                 return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or TabLink device.",
@@ -120,9 +120,32 @@ final class Direct implements Closeable {
     // Once touch flows the other way, only the video direction may prove the link is alive.
     volatile boolean readsAlive=true,writesAlive=true;
     boolean stalled(){
-        return SystemClock.elapsedRealtime()-last>(paired?48000:95000);
+        return SystemClock.elapsedRealtime()-last>(radio!=null&&paired?18000:paired?48000:95000);
     }
-    synchronized void open(Context c)throws IOException{
+    final Wireless radio;
+    Direct(){this(null);}
+    Direct(Wireless radio){this.radio=radio;}
+    void open(Context c)throws Exception{
+        if(radio==null){openUsb(c);return;}
+        javax.net.ssl.SSLSocket socket=radio.open(c);
+        last=SystemClock.elapsedRealtime();
+        in=new DataInputStream(new BufferedInputStream(new FilterInputStream(socket.getInputStream()){
+            public int read(byte[] b,int off,int len)throws IOException{
+                int n=super.read(b,off,len);
+                if(n>0&&readsAlive)last=SystemClock.elapsedRealtime();
+                return n;
+            }
+        },16384));
+        out=new DataOutputStream(new BufferedOutputStream(new OutputStream(){
+            final OutputStream sink=socket.getOutputStream();
+            public void write(int b)throws IOException{sink.write(b);}
+            public void write(byte[] b,int off,int len)throws IOException{
+                sink.write(b,off,len);
+                if(writesAlive)last=SystemClock.elapsedRealtime();
+            }
+        },16384));
+    }
+    private synchronized void openUsb(Context c)throws IOException{
         if(closed)throw new IOException("Cancelled");
         UsbManager m=c.getSystemService(UsbManager.class);
         UsbAccessory a=accessory(m);
@@ -180,12 +203,13 @@ final class Direct implements Closeable {
         },16383));
     }
     void ready(boolean tablet)throws IOException{
-        Wire.ready(in,out,usb!=null,tablet);
+        Wire.ready(in,out,radio!=null?tablet:usb!=null,tablet);
         paired=true;
     }
     public synchronized void close(){
         if(closed)return;
         closed=true;
+        if(radio!=null)radio.close();
         if(usb!=null)usb.close();
         if(fd!=null)try{fd.close();}catch(IOException ignored){}
     }

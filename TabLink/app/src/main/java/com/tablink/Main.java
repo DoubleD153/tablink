@@ -189,7 +189,7 @@ public class Main extends Activity {
     String range=displayRange();
     SharedPreferences prefs=getPreferences(MODE_PRIVATE);
     boolean speaker=prefs.getBoolean("speaker",false);
-    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("USB stream")
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle(wirelessMode?"Wireless stream":"USB stream")
             .setMessage("Checking stream…")
             .setPositiveButton("Done",null)
             .setNeutralButton(speaker?"Use system output":"Use tablet speakers",(d,w)->{
@@ -205,7 +205,7 @@ public class Main extends Activity {
             String info=audioState;
             if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
                     && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
-            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+"Tablet screen "+Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())+" Hz\n"+headerInfo+"\n"+stats.summary()+"\n\n"
+            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+"Tablet screen "+Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())+" Hz\n"+headerInfo+"\n"+trip+stats.summary()+"\n\n"
                     +info+(output==null?"":"\n"+output.route()));
             ui.postDelayed(this,500);
         }
@@ -305,7 +305,41 @@ public class Main extends Activity {
  }
  boolean tablet; volatile boolean resumed;
  volatile Startup attempt;
- Button primary;
+ Button primary,wirelessButton;
+ private boolean wirelessMode,pairThisSession;
+ private String phoneAddress="";
+ private volatile String trip="";
+ private static long armedUntil;
+ private boolean armed(){return SystemClock.elapsedRealtime()<armedUntil;}
+ private void wirelessMenu(){
+    if(busy||Host.active||watching)return;
+    if(!Wireless.paired(this)){
+        if(armed()){armedUntil=0;return;}
+        new AlertDialog.Builder(this).setTitle("Pair over USB")
+            .setMessage("Unplug the cable. Tap Pair on both devices, then connect them directly within two minutes. Only pair a tablet you trust to view and control DeX.")
+            .setPositiveButton("Pair",(d,w)->{
+                if(!busy&&!Host.active&&!watching){
+                    armedUntil=SystemClock.elapsedRealtime()+120000;
+                    autoConnected=false;updateAction();
+                }
+            }).setNegativeButton("Cancel",null).show();
+        return;
+    }
+    if(!tablet){begin(true);return;}
+    EditText ip=new EditText(this);
+    ip.setHint("Phone IP for home Wi-Fi");
+    ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+    ip.setText(getPreferences(0).getString("phoneIP",""));
+    new AlertDialog.Builder(this).setTitle("Wireless DeX")
+        .setMessage("Start Wireless DeX on the phone. If connected to its hotspot, tap Hotspot. On shared Wi-Fi, enter the address shown on the phone.")
+        .setView(ip).setPositiveButton("Hotspot",(d,w)->{phoneAddress="";begin(true);})
+        .setNeutralButton("Use IP",(d,w)->{
+            String value=ip.getText().toString().trim();
+            try{Wireless.parse(value);}catch(IOException ex){Wireless.notice(this,ex.getMessage());return;}
+            phoneAddress=value;getPreferences(0).edit().putString("phoneIP",value).apply();begin(true);
+        }).setNegativeButton("Cancel",null).show();
+ }
+
  CheckBox audio;
  Spinner quality;
  LinearLayout options;
@@ -377,6 +411,7 @@ public class Main extends Activity {
     primary.setTextSize(18);primary.setMinHeight(dp(58));primary.setTextColor(0xff07201d);
     primary.setBackground(new android.graphics.drawable.RippleDrawable(
         android.content.res.ColorStateList.valueOf(0x33ffffff),shapeOf(0xff74e2c8,17),null));
+    wirelessButton=action(landing,"Wireless DeX",v->wirelessMenu());
     phoneControls=null;startupInfo=null;
     if(!tablet){
         serviceButton=action(landing,"Shizuku",v->phoneControls.startup());
@@ -427,7 +462,10 @@ public class Main extends Activity {
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
-    section(options,"TABLINK   /   1.24");
+    if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
+        new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
+        .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
+    section(options,"TABLINK   /   1.25");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -450,14 +488,18 @@ public class Main extends Activity {
         dim.setVisibility(active?View.VISIBLE:View.GONE);
         phoneControls.refresh(live,desktop,serviceButton,dex);
     }
-    wording(title,tablet?"Tablet display":active?"DeX connected":desktop?"Starting DeX":"DeX over USB");
+    wirelessButton.setVisibility(Host.active||busy?View.GONE:View.VISIBLE);
+    wording(wirelessButton,armed()?"Cancel pairing":Wireless.paired(this)?"Wireless DeX":"Pair wireless via USB");
+    boolean wifi=Host.active?Host.wireless:busy&&wirelessMode;
+    wording(title,tablet?"Tablet display":active?"DeX connected":desktop?"Starting DeX":wifi?"Wireless DeX":"Samsung DeX");
     String line=Host.state;
-    if(active)line=Host.videoSize+"  ·  "+Host.videoRate+" Mbps"+usbStatus()+(lockStatus.contains("unavailable")?lockStatus:"");
+    if(active)line=Host.videoSize+"  ·  "+Host.videoRate+" Mbps"+(wifi?"  ·  Wi-Fi":usbStatus())+(lockStatus.contains("unavailable")?lockStatus:"");
     else if(live&&startingShizuku)line="USB connected. Waiting for Shizuku…";
     else if(live&&!desktop)line=Host.panelNote.startsWith("Shizuku •")?Host.panelNote:"USB connected. Finish DeX setup below.";
     else if(!busy&&!Host.active&&(line.startsWith("Plug in")||line.equals("Stopped")||line.startsWith("Disconnected.")))
         line=tablet?"Connect your phone with a USB-C cable.":"Connect your tablet with a USB-C cable.";
-    wording(status,line);
+    if(armed()&&!busy&&!Host.active)line="Pair on both devices, then plug in USB-C within two minutes.";
+    wording(status,wifi?line.replace("USB connected","Wi-Fi connected"):line);
     wording(primary,Host.active?"Disconnect":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":tablet?"Connect":"Connect DeX");
  }
  private long powerChecked;
@@ -484,7 +526,12 @@ public class Main extends Activity {
     attempt=null;busy=false;Host.state=message;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);updateAction();
  }
- void begin(){
+ void begin(){begin(false);}
+ void begin(boolean wifi){
+    if(busy||watching||Host.active)return;
+    wirelessMode=wifi;
+    pairThisSession=!wifi&&armed();
+    armedUntil=0;
     startFailed=false;
     page(false);
     if(!tablet){
@@ -503,7 +550,7 @@ public class Main extends Activity {
             assisted.prepare();
             return;
         }
-        if(autoStartup()&&requestShizuku()&&preferTabletPower()&&(Direct.galaxyAttached(this)||Direct.accessory(getSystemService(android.hardware.usb.UsbManager.class))!=null)){
+        if(autoStartup()&&requestShizuku()&&!wirelessMode&&preferTabletPower()&&(Direct.galaxyAttached(this)||Direct.accessory(getSystemService(android.hardware.usb.UsbManager.class))!=null)){
             preparingLauncher=true;
             Host.state="Preparing tablet USB control…";
             updateAction();
@@ -612,6 +659,7 @@ public class Main extends Activity {
     powerChecked=0;
     IPanelLauncher helper=preferTabletPower()?assisted.usbHelper():null;
     Startup a=new Startup();attempt=a;updateAction();
+    if(wirelessMode){ready(a);return;}
     Host.state="Checking USB…";
     new Thread(()->{
         try{
@@ -685,13 +733,14 @@ public class Main extends Activity {
  void startLink(int c,Intent d){
     busy=false;
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    Host.state="Starting USB…";
+    Host.state=wirelessMode?"Starting wireless…":"Starting USB…";
     Intent service=new Intent(this,Host.class).putExtra("result",c)
+            .putExtra("wireless",wirelessMode).putExtra("pair",pairThisSession)
             .putExtra("saver",getPreferences(MODE_PRIVATE).getBoolean("saver",false))
             .putExtra("quality",getPreferences(MODE_PRIVATE).getBoolean("saver",false)?0:selectedQuality).putExtra("shape",selectedShape)
             .putExtra("audio",sendAudio).putExtra("independent",independent);
     if(d!=null)service.putExtra("data",d);
-    try{startForegroundService(service);}catch(RuntimeException e){cancelAttempt("Could not start USB service • "+e);}
+    try{startForegroundService(service);}catch(RuntimeException e){cancelAttempt("Could not start service • "+e);}
  }
  final Handler ui=new Handler(Looper.getMainLooper());
  final Runnable refresh=new Runnable(){
@@ -699,7 +748,7 @@ public class Main extends Activity {
         if(!watching){resumeStartup();autoConnect();updateAction();}
         Direct current=socket;
         if(watching && current!=null && current.stalled()){
-            leave();Host.state="USB stalled. Reconnect and tap Connect on both devices.";
+            leave();Host.state=current.radio!=null?"Wireless stalled. Reconnect both devices.":"USB stalled. Reconnect and tap Connect on both devices.";
         }
         ui.postDelayed(this,300);
     }
@@ -753,7 +802,7 @@ public class Main extends Activity {
     overlay=new TextView(this);
     overlay.setTextSize(20);
     overlay.setGravity(Gravity.CENTER);
-    overlay.setText("Waiting for phone over USB…");
+    overlay.setText(wirelessMode?"Connecting to paired phone over Wi-Fi…":"Waiting for phone over USB…");
     frame.addView(overlay);
     overlay.setOnTouchListener((v,event)->{sendTouch(v,event);return true;});
     Button more=new Button(this);
@@ -776,7 +825,7 @@ public class Main extends Activity {
         public void surfaceCreated(SurfaceHolder h){
             if(!watching || !view.isAttachedToWindow())return;
             disconnect();
-            Direct session=new Direct();
+            Direct session=new Direct(wirelessMode?new Wireless(phoneAddress):null);
             owned=session; socket=session;
             Surface surface=h.getSurface();
             if(Build.VERSION.SDK_INT>=30){
@@ -828,7 +877,12 @@ public class Main extends Activity {
     session.writesAlive=false;
     Thread writer=new Thread(()->{
         try{
+            long nextPing=0;
             while(socket==session){
+                if(session.radio!=null&&SystemClock.elapsedRealtime()>=nextPing){
+                    Wire.ping(session.out,id,System.nanoTime());
+                    nextPing=SystemClock.elapsedRealtime()+1000;
+                }
                 Wire.Touch t=queue.poll(500,java.util.concurrent.TimeUnit.MILLISECONDS);
                 Wire.touch(session.out,id,t!=null?t:new Wire.Touch(Wire.KEEPALIVE,0));
             }
@@ -865,21 +919,30 @@ public class Main extends Activity {
     Thread rendering=null;
     java.util.concurrent.atomic.AtomicBoolean shown=new java.util.concurrent.atomic.AtomicBoolean();
     java.util.concurrent.atomic.AtomicReference<Exception> failure=new java.util.concurrent.atomic.AtomicReference<>();
-    String stage="Opening USB";
+    String stage=s.radio!=null?"Wireless DeX":"Opening USB";
     try(Direct session=s){
         try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
         s.open(this);
         stage="Waiting for phone • Check Connect and screen permission";
-        progress(s,"USB detected • waiting for phone\nCheck Connect and permission prompts on the phone.");
+        progress(s,s.radio!=null?"Paired phone connected":"USB detected • waiting for phone\nCheck Connect and permission prompts on the phone.");
         s.ready(true);
         stage="Waiting for phone header";
         long id=Wire.AUDIO_PEER | (new java.security.SecureRandom().nextLong() & 0xffffffffffL) | 1L;
         SharedPreferences prefs=getPreferences(MODE_PRIVATE);
         boolean conservative=prefs.getBoolean("safeDecoder",false);
-        Wire.hello(s.out,id,!conservative && nativeDecoder());
+        boolean pair=pairThisSession&&s.radio==null;
+        pairThisSession=false;
+        Wire.hello(s.out,id,!conservative && nativeDecoder(),pair);
         DataInputStream in=s.in;
+        if(pair){
+            in.mark(16);
+            int marker=in.readInt();in.reset();
+            if(marker==Wire.OFFER)Wireless.pair(this,s,id,true);
+            else Wireless.notice(this,"Pairing skipped. Choose Pair on the phone too.");
+        }
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
+        trip=s.radio==null?"":"Wi-Fi round trip • measuring…\n";
         writeTouches(s,id);
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
@@ -955,6 +1018,11 @@ public class Main extends Activity {
         while(socket==s){
             stage=received?"Reading video":"Waiting for first video packet";
             Wire packet=new Wire(in,id,storage);
+            if(packet.flags==Wire.PONG&&s.radio!=null){
+                long delta=System.nanoTime()-packet.pts;
+                if(delta>=0)trip="Wi-Fi round trip • "+Math.round(delta/1e6)+" ms\n";
+                continue;
+            }
             if(packet.flags==Wire.PANEL_NOTE || packet.flags==Wire.PANEL_ERROR){
                 panelStatus=new String(packet.data,0,packet.length,java.nio.charset.StandardCharsets.UTF_8);
                 if(packet.flags==Wire.PANEL_ERROR)throw new IOException(panelStatus);
@@ -973,7 +1041,7 @@ public class Main extends Activity {
                 long now=SystemClock.elapsedRealtime();
                 lastAudioPacket=now;
                 if(firstAudio==0)firstAudio=now;
-                if(packet.pts==1)audioState="USB sound check received. Check tablet media volume.";
+                if(packet.pts==1)audioState="Sound check received. Check tablet media volume.";
                 else if(AudioProbe.audible(packet.data)){
                     lastSound=now;audioState="Game or media audio is reaching the tablet.";
                 }else if(now-Math.max(lastSound,firstAudio)>4500){
@@ -1047,7 +1115,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.24").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.25").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
