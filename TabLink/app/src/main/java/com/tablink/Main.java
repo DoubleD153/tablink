@@ -466,6 +466,8 @@ public class Main extends Activity {
         label(options,displayRange(),13,0xffbed1df);
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
+        toggle("Smooth hotspot motion","hotspotPacing",true);
+        label(options,"Space out frames after small Wi-Fi delays. Adds up to 14 ms of scheduled wait. Reconnect to apply.",13,0xffbed1df);
         toggle("Faster hotspot video","quickHotspot",true);
         label(options,"Limit hotspot video to 1600 pixels wide to reduce delay. Turn off and reconnect for full resolution.",13,0xffbed1df);
         toggle("Reduce wireless grain","wifiGrain",true);
@@ -480,7 +482,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.29");
+    section(options,"TABLINK   /   1.30");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -1006,8 +1008,11 @@ public class Main extends Activity {
         streamInfo+=" • "+decoder.getName();
         progress(s,"Paired. Waiting for video…");
         final MediaCodec codec=decoder;
+        final boolean smooth=s.hotspot()&&prefs.getBoolean("hotspotPacing",true);
+        if(s.hotspot())meter.track(smooth);
         rendering=new Thread(()->{
             try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
+            FramePacer pacer=new FramePacer();
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
             try{
                 while(!Thread.currentThread().isInterrupted()&&socket==s){
@@ -1023,14 +1028,23 @@ public class Main extends Activity {
                         }else codec.releaseOutputBuffer(o,false);
                         // No second MediaCodec call in the normal single-frame case.
                         if(count==5 || (latest>=0 && !meter.mayHaveNewer()))break;
+                        if(smooth&&latest>=0&&!meter.backedUp()&&!pacer.late(latestPts,System.nanoTime()))break;
                         o=codec.dequeueOutputBuffer(info,0);
                         if(o<0)break;
                     }
                     if(latest<0)continue;
                     // Use the tablet's clock for presentation. Phone uptime is unrelated.
                     long readyNs=System.nanoTime();
-                    codec.releaseOutputBuffer(latest,readyNs);
                     meter.output(latestPts,readyNs,false);
+                    if(smooth){
+                        long due=pacer.schedule(latestPts,readyNs,meter.backedUp());
+                        long remaining=due-System.nanoTime();
+                        if(remaining>0)java.util.concurrent.locks.LockSupport.parkNanos(remaining);
+                        if(socket!=s||Thread.currentThread().isInterrupted())break;
+                    }
+                    long released=System.nanoTime();
+                    codec.releaseOutputBuffer(latest,released);
+                    meter.released(released);
                     if(!shown.getAndSet(true))progress(s,"");
                 }
             }catch(Exception e){failure.set(e);s.close();}
@@ -1107,7 +1121,10 @@ public class Main extends Activity {
             stage="Decoder input";
             if(packet.length>0){
                 videoBytes+=packet.length;
-                if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)pictures++;
+                if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
+                    pictures++;
+                    meter.received(packet.pts,System.nanoTime());
+                }
                 long now=SystemClock.elapsedRealtime();
                 long elapsed=now-sampleStart;
                 if(elapsed>=1000){
@@ -1153,7 +1170,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.29").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.30").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

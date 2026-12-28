@@ -1,7 +1,12 @@
-# TabLink 1.29
+# TabLink 1.30
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
+
+## Hotspot motion
+Smooth hotspot motion is enabled by default on the tablet. It schedules decoded frames using the source frame intervals with up to 14 ms of extra planned wait. When frames fall well behind, the tablet can discard stale decoded pictures. Disable the setting and reconnect to compare. In faster hotspot mode the phone requests keyframes every three seconds to reduce periodic traffic bursts.
+
+Stream details reports maximum frame gaps over five seconds. Source uses encoder presentation timestamps, arrival uses complete video packets read by the tablet, and release measures when decoded pictures are sent to the surface. These stages include application scheduling. They cannot measure the game's internal frame rate or the physical display. Skips over five seconds are separate from the session total.
 
 ## Hotspot performance
 Choose Hotspot on the tablet. Faster hotspot video defaults on for compatible hardware. It caps the stream at 1600 × 900 or 1600 × 1000, keeps smaller profiles intact and starts at up to 16 Mbps. Turn it off in tablet Settings and reconnect for full resolution. Compatibility mode skips this optimization.

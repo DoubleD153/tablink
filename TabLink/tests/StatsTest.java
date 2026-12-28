@@ -1,6 +1,32 @@
 package com.tablink;
 public class StatsTest {
     public static void main(String[] args){
+        final long ms=FramePacer.MS;
+        FramePacer p=new FramePacer();
+        long base=1000*ms,previous=0,pts=0;
+        // A 60 Hz source with alternating +/- 5 ms delivery jitter.
+        for(int i=0;i<120;i++){
+            pts=i*16667L;
+            long arrival=base+pts*1000+(i==0?0:(i%2==0?-5:5)*ms);
+            assert !p.late(pts,arrival);
+            long due=p.schedule(pts,arrival,false);
+            assert due>=arrival&&due-arrival<=14*ms;
+            if(i>0)assert due-previous==16667000L;
+            previous=due;
+        }
+        long stalled=previous+233*ms;
+        assert p.late(pts+16667,stalled);
+        assert p.schedule(pts+16667,stalled,false)==stalled;
+        assert p.schedule(pts+33334,stalled+ms,true)==stalled+ms;
+        assert p.schedule(0,stalled+2*ms,false)==stalled+10*ms;
+        assert p.schedule(1000000,stalled+1000*ms,false)==stalled+1008*ms;
+        GapWindow gaps=new GapWindow();
+        gaps.received(0,base);gaps.received(16667,base+233*ms);
+        gaps.released(base);gaps.released(base+240*ms);
+        gaps.skipped(base+241*ms);
+        assert gaps.summary(base+250*ms).contains("source 17 · arrival 233 · release 240 ms · 1 skips");
+        assert gaps.summary(base+6000*ms).contains("arrival 0 · release 0 ms · 0 skips");
+        System.out.println("60 Hz jitter, 233 ms stall, bounded pacing, reset and rolling gap tests passed");
         DecodeStats s=new DecodeStats();
         for(int i=0;i<300;i++){
             long start=(1L+i)*17000000L;

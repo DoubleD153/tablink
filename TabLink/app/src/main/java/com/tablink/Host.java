@@ -258,7 +258,8 @@ public class Host extends Service {
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
-        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+        // Avoid a large intra-frame burst every second on the reliable hotspot stream.
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,hotspot?3:1);
         // Tag the AVC stream at the source. Use the original encoder options on rejection.
         if(pass==0){
             fmt.setInteger(MediaFormat.KEY_COLOR_STANDARD,MediaFormat.COLOR_STANDARD_BT709);
