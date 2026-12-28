@@ -63,6 +63,6 @@ class QualityTest {
                 }
             }
         }
-        System.out.println("Legacy and native handshakes and 72 video profile combinations passed");
+        System.out.println("Legacy and native handshakes and 96 video profile combinations passed");
     }
 }

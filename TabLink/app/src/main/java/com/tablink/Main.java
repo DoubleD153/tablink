@@ -345,7 +345,7 @@ public class Main extends Activity {
     ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
     ip.setText(getPreferences(0).getString("phoneIP",""));
     new AlertDialog.Builder(this).setTitle("Phone IP address")
-        .setMessage("TabLink finds the phone by itself. Only fill this in if that fails. Leave it empty to clear.")
+        .setMessage("DeXTab finds the phone by itself. Only fill this in if that fails. Leave it empty to clear.")
         .setView(ip).setPositiveButton("Save",(d,w)->{
             String value=ip.getText().toString().trim();
             if(!value.isEmpty())try{Wireless.parse(value);}catch(IOException ex){Wireless.notice(this,ex.getMessage());return;}
@@ -437,7 +437,7 @@ public class Main extends Activity {
     }
     settings=action(landing,"Settings",v->page(true));
     settings.setBackgroundColor(0);settings.setTextColor(0xffa6c1ce);
-    action(options,"‹  Back to TabLink",v->page(false));
+    action(options,"‹  Back to DeXTab",v->page(false));
     if(!tablet){
         section(options,"DEX");
         audio=toggle("Ask to stream audio on connect","askAudioOnConnect",false);
@@ -448,9 +448,9 @@ public class Main extends Activity {
         label(options,"Anyone with the tablet can use it while the phone is locked. Audio may stop.",13,0xffa6c1ce);
         section(options,"USB");
         toggle("Prefer tablet as USB host and charger","tabletPower",true);
-        label(options,"Uses Shizuku before streaming. The tablet supplies power if supported. Choose Always when Android asks to open TabLink.",13,0xffbed1df);
+        label(options,"Uses Shizuku before streaming. The tablet supplies power if supported. Choose Always when Android asks to open DeXTab.",13,0xffbed1df);
         section(options,"STARTUP");
-        CheckBox opening=toggle("Start Shizuku when TabLink opens","startOnOpen",prefs.getBoolean("prepareShizuku",true));
+        CheckBox opening=toggle("Start Shizuku when DeXTab opens","startOnOpen",prefs.getBoolean("prepareShizuku",true));
         opening.setOnCheckedChangeListener((b,on)->{
             prefs.edit().putBoolean("startOnOpen",on).putBoolean("prepareShizuku",on).apply();
             if(on)startOnOpen();
@@ -480,7 +480,7 @@ public class Main extends Activity {
         section(options,"AUDIO");
         toggle("Prefer tablet speakers","speaker",false);
     }
-    if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
+    if(tablet)label(options,"Choose DeXTab and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
     if(tablet)action(options,"Phone IP address (if search fails)",v->addressDialog());
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
@@ -1168,7 +1168,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.34").setMessage(message).setPositiveButton("Reconnect",(d,w)->begin(wirelessMode))
+            new AlertDialog.Builder(this).setTitle("DeXTab 1.35").setMessage(message).setPositiveButton("Reconnect",(d,w)->begin(wirelessMode))
                     .setNegativeButton("Close",null).show();
         });
     }finally{

@@ -55,7 +55,7 @@ final class GameGuard {
             TYPE_APPLICATION_OVERLAY,FLAG_NOT_FOCUSABLE|FLAG_KEEP_SCREEN_ON|FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         p.screenBrightness=0.01f;
-        p.setTitle("TabLink Game Guard");
+        p.setTitle("DeXTab Game Guard");
         TextView v=new TextView(owner);
         v.setText("Game Guard   •   Hold 2 seconds to exit");
         v.setTextSize(13);v.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);

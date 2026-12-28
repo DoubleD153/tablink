@@ -63,7 +63,7 @@ final class PhoneControls {
         nextCheck=0;
     }
     private void chooseRate() {
-        int[] targets = {4,8,18,28,40};
+        int[] targets = {4,8,18,28,40,60,80};
         int current=Host.videoRate;
         String[] labels = new String[targets.length];
         int selected = -1;

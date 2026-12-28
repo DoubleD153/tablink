@@ -72,7 +72,7 @@ final class Startup {
             }
             status=switches>0 ? switchStatus() : now-missingSince<5000
                     ? "Looking for the other device. Tap Connect on both."
-                    : "No USB data device or TabLink accessory. Unlock both screens. Check USB data mode on the other device.";
+                    : "No USB data device or DeXTab accessory. Unlock both screens. Check USB data mode on the other device.";
             return Step.WAIT;
         }
         missingSince=-1;
@@ -81,7 +81,7 @@ final class Startup {
             return Step.WAIT;
         }
         if(!granted){
-            status=accessoryMode?"Allow TabLink access to the USB accessory.":"Allow TabLink to use the connected device.";
+            status=accessoryMode?"Allow DeXTab access to the USB accessory.":"Allow DeXTab to use the connected device.";
             if(id.equals(asked))return Step.ALLOW;
             asked=id;
             return Step.PERMISSION;
@@ -92,7 +92,7 @@ final class Startup {
         }
         if(switches>=LIMIT){
             status=(problem==null?"Device stayed in normal USB mode":problem)
-                    +". Unplug for 3 seconds and reconnect. Keep TabLink open on both devices.";
+                    +". Unplug for 3 seconds and reconnect. Keep DeXTab open on both devices.";
             return Step.WAIT;
         }
         switches++;

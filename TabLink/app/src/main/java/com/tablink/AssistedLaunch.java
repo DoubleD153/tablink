@@ -160,7 +160,7 @@ final class AssistedLaunch {
         void start() {
             try {
                 if (!Shizuku.pingBinder()) {
-                    finish("Tap Open Shizuku, start the service, then return to TabLink.");
+                    finish("Tap Open Shizuku, start the service, then return to DeXTab.");
                     return;
                 }
                 if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -178,7 +178,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.34 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow DeXTab 1.35 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {

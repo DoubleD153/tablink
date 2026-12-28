@@ -46,7 +46,7 @@ final class PanelScreen extends Presentation {
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
-        setContentView(card(getContext(),"USB connected","Waiting for DeX. Check TabLink on your phone."));
+        setContentView(card(getContext(),"USB connected","Waiting for DeX. Check DeXTab on your phone."));
         getWindow().setLayout(-1,-1);
     }
 }
