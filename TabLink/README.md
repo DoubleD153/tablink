@@ -1,4 +1,4 @@
-# TabLink 1.33
+# TabLink 1.34
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
@@ -17,7 +17,7 @@ On the tablet use ⋮ → Shadow detail → Reduce wireless grain to compare the
 
 Update both devices. With USB disconnected, select **Pair wireless via USB → Pair** on each, then connect them directly within two minutes. Check for the paired notice on both. End the session and unplug. To replace a pairing use Settings → Forget wireless pairing on both devices.
 
-Put both devices on the same Wi-Fi network. Start Shizuku, start **Wireless DeX** on the phone, then choose **Wireless DeX** on the tablet and enter the address the phone shows. Guest network isolation can block connections. Only private IPv4 is supported.
+Put both devices on the same Wi-Fi network. Start Shizuku, start **Wireless DeX** on the phone, then tap **Wireless DeX** on the tablet. It finds the phone by itself; if it can’t, enter the address the phone shows under Settings → Phone IP address. Tap with two fingers to right-click. Guest network isolation can block connections. Only private IPv4 is supported.
 
 The phone listens on TCP 48577 for up to 90 seconds when explicitly started. The tablet tries for about 25 seconds. Devices exchange public certificates only over the trusted cable. TLS 1.3 requires both peer certificates to match those pins. The tablet's Stream details shows the latest application round trip, including queueing, separately from decoder time. It does not measure controller-to-screen latency.
 
@@ -64,7 +64,7 @@ Disconnect before using Settings → Check for updates. Update both devices.
 ## Checks
 Use JDK 17, Gradle 8.9 and Android SDK 35. Run gradle assembleDebug in TabLink.
     
-    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch,UdpVideo}.java tests/*.java
-    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest UdpTest; do java -ea -cp out com.tablink.$t; done
+    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch,UdpVideo,Discovery,TwoFingerTap}.java tests/*.java
+    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest UdpTest RefineTest; do java -ea -cp out com.tablink.$t; done
 
 These local checks do not exercise Android hardware.

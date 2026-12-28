@@ -27,7 +27,7 @@ final class AssistedLaunch {
     AssistedLaunch(Main activity) {
         this.activity = activity;
         args = new Shizuku.UserServiceArgs(new ComponentName(activity.getPackageName(),
-                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(37);
+                PanelLauncher.class.getName())).processNameSuffix("launcher").daemon(false).version(46);
     }
 
     void prepare() {
@@ -178,7 +178,7 @@ final class AssistedLaunch {
         @Override public void onRequestPermissionResult(int code, int result) {
             if (code != REQUEST || pending != this) return;
             if (result == PackageManager.PERMISSION_GRANTED) bind();
-            else finish("Allow TabLink 1.33 in Shizuku’s authorized apps to use this option.");
+            else finish("Allow TabLink 1.34 in Shizuku’s authorized apps to use this option.");
         }
 
         void bind() {
@@ -289,7 +289,8 @@ final class AssistedLaunch {
                 pending = null;
                 Host.home(false);
                 if (ownFocus) {
-                    Host.touchSink = new TouchInjector(service, launchId, width, height);
+                    Host.touchSink = new TouchInjector(service, launchId, width, height,
+                            activity.getPreferences(0).getBoolean("twoFingerClick",true));
                     activity.checkLockSupport(launchId,tabletAwake);
                 }
                 if (desktop) {
