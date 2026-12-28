@@ -44,10 +44,10 @@ final class Direct implements Closeable {
         UsbManager manager=context.getSystemService(UsbManager.class);
         UsbAccessory[] attached=manager.getAccessoryList();
         if(attached!=null && attached.length>0 && accessory(manager)==null)
-            return "Another accessory is active. Reconnect the cable with TabLink 1.34 open on both screens.";
+            return "Another accessory is active. Reconnect the cable with DeXTab 1.35 open on both screens.";
         for(UsbDevice device:manager.getDeviceList().values()){
             if(!aoa(device) && device.getVendorId()!=0x04e8)
-                return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or TabLink device.",
+                return String.format(Locale.US,"USB %04x:%04x detected • waiting for a Galaxy or DeXTab device.",
                         device.getVendorId(),device.getProductId());
         }
         return attempt.status();

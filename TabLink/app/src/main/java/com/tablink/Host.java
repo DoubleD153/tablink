@@ -180,11 +180,11 @@ public class Host extends Service {
     int common=DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION|DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
     int dpi=Math.round(w/6f);
     try{
-        display=dm.createVirtualDisplay("TabLink Extend",w,h,dpi,surface,common|DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC);
+        display=dm.createVirtualDisplay("DeXTab Extend",w,h,dpi,surface,common|DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC);
     }catch(SecurityException|IllegalArgumentException refused){
         android.util.Log.w("TabLink","Public panel unavailable",refused);
     }
-    if(display==null)display=dm.createVirtualDisplay("TabLink Extend",w,h,dpi,surface,common);
+    if(display==null)display=dm.createVirtualDisplay("DeXTab Extend",w,h,dpi,surface,common);
     if(display==null||display.getDisplay()==null)throw new IOException("No display returned by Android");
     final int displayId=display.getDisplay().getDisplayId();
     if(displayId<=0)throw new IOException("Invalid virtual display ID");
@@ -207,9 +207,9 @@ public class Host extends Service {
     status(wireless?"Starting wireless…":"Starting USB…");
     try{
         NotificationManager nm=getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("host","TabLink host",NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("host","DeXTab host",NotificationManager.IMPORTANCE_LOW));
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
-        notification=new Notification.Builder(this,"host").setContentTitle(independent?"TabLink extended screen":"TabLink screen sharing")
+        notification=new Notification.Builder(this,"host").setContentTitle(independent?"DeXTab extended screen":"DeXTab screen sharing")
             .setSmallIcon(android.R.drawable.ic_menu_camera).setContentIntent(open).build();
         startForeground(1,notification,independent?USB_TYPE:CAPTURE_TYPE);
         if(!usbOnly){

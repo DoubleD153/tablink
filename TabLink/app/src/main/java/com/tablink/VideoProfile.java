@@ -3,9 +3,10 @@ package com.tablink;
 final class VideoProfile {
     static final int AUTO=0, WIDE=1, TABLET=2;
     static final int DEFAULT=3, GAME=5;
-    static final int[] MBPS={8,4,18,28,40,18};
+    static final int[] MBPS={8,4,18,28,40,18,60,80};
     static final String[] QUALITY={"Balanced • 8 Mbps","Fast • 4 Mbps","Detail • 18 Mbps",
-            "Sharp • 28 Mbps","Maximum • 40 Mbps","Game • lower delay · 18 Mbps"};
+            "Sharp • 28 Mbps","Maximum • 40 Mbps","Game • lower delay · 18 Mbps",
+            "Ultra • 60 Mbps · cable","Extreme • 80 Mbps · cable"};
     static final String[] SHAPE={"Auto • match tablet when supported","16:9 • standard HD","16:10 • tablet"};
     final int width, height, mbps;
 

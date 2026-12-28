@@ -69,6 +69,8 @@ jobs:
           CODE=$(grep -oP 'versionCode \K[0-9]+' TabLink/app/build.gradle)
           NAME=$(grep -oP "versionName '\K[^']+" TabLink/app/build.gradle)
           cp TabLink/app/build/outputs/apk/debug/*.apk TabLink.apk
+          # Installed copies look for TabLink.apk, so publish it under both names.
+          cp TabLink.apk DeXTab.apk
           if ! gh release view "v$CODE" >/dev/null 2>&1; then
-            gh release create "v$CODE" TabLink.apk --target "$GITHUB_SHA" --title "TabLink $NAME" --notes "TabLink $NAME"
+            gh release create "v$CODE" DeXTab.apk TabLink.apk --target "$GITHUB_SHA" --title "DeXTab $NAME" --notes "DeXTab $NAME"
           fi

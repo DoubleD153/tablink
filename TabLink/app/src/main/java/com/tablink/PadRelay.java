@@ -79,7 +79,7 @@ final class PadRelay {
                     String error = next.remote.connectPad(target);
                     if (!error.isEmpty()) next.fail(error);
                     else main.post(() -> {
-                        if (active == next) Host.panelNote = "Controller on • Keep TabLink open on the phone.";
+                        if (active == next) Host.panelNote = "Controller on • Keep DeXTab open on the phone.";
                     });
                 } catch (Exception ex) {
                     next.fail(ex.toString());

@@ -45,7 +45,7 @@ final class Updater {
                     running=false;
                     if(activity.isFinishing()||activity.isDestroyed()||Host.active)return;
                     if(latest<=installed||url==null){
-                        if(asked)toast(activity,"TabLink is up to date.");
+                        if(asked)toast(activity,"DeXTab is up to date.");
                         return;
                     }
                     new AlertDialog.Builder(activity).setTitle("Update available").setMessage(name)
@@ -63,7 +63,7 @@ final class Updater {
 
     private static void install(Activity activity,String url){
         if(!activity.getPackageManager().canRequestPackageInstalls()){
-            toast(activity,"Allow TabLink to install apps, then tap Check for updates again.");
+            toast(activity,"Allow DeXTab to install apps, then tap Check for updates again.");
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:"+activity.getPackageName())));
             return;

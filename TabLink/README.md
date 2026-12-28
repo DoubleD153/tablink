@@ -1,4 +1,4 @@
-# TabLink 1.34
+# DeXTab 1.35
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
@@ -23,7 +23,7 @@ The phone listens on TCP 48577 for up to 90 seconds when explicitly started. The
 
 ## USB
 
-TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
+DeXTab connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
 
 ## Automatic video and audio
 DeX video starts independently of Android screen capture. Audio stays on the phone by default, including after updating from an earlier version. For tablet audio, tap Session settings → Enable audio on the phone and approve Android's recording and sharing prompts. To request audio every time, enable Ask to stream audio on connect.
@@ -34,7 +34,7 @@ The stream is SDR. The tablet checks the active display for supported HDR types 
 Try Game in the phone's picture quality list with Battery saver off. At 16:10 this sends 1600 × 1000 at 18 Mbps instead of 1920 × 1200. At 16:9 Game uses 1280 × 720. The previous presets are unchanged. For the first hardware decoder attempt, the tablet requests extra processing capacity at supported sizes and sends an additional runtime low latency hint. Video FPS stays at 60 or 30.
 
 ## Decoder latency
-The tablet prefers hardware AVC decoders that advertise low latency at the negotiated size and 60 fps. It requests low latency, uses decode order where supported for TabLink's no-B-frame stream, and falls back to the existing decoder setup if configuration fails. Compatibility mode keeps Android's standard decoder selection.
+The tablet prefers hardware AVC decoders that advertise low latency at the negotiated size and 60 fps. It requests low latency, uses decode order where supported for DeXTab's no-B-frame stream, and falls back to the existing decoder setup if configuration fails. Compatibility mode keeps Android's standard decoder selection.
 
 Open ⋮ → Stream details on the tablet during gameplay. The decoder line reports the requested mode, not a guarantee that a driver honors it. Average and p95 cover the last 120 measured, non-skipped pictures from decoder input submission to output selection. They exclude USB transfer, GPU filtering and display scanout. Compare the same scene and video settings. A lower p95 means fewer long decode delays near the slow end of the sample.
 
@@ -43,16 +43,16 @@ The tablet also edits the H.264 header so the decoder knows no picture arrives o
 While the stream is on screen the tablet asks for a 60 Hz display mode, so 60 fps video is not shown at uneven intervals on a 90 Hz panel. Stream details shows the rate Android is actually using. The normal setting returns after disconnecting.
 
 ## USB defaults and power
-Update both devices and unlock them before connecting. Select TabLink and Always or Use by default in Android's USB prompt if available. Android may ask again when switching to accessory mode. Only choose a default when connecting the intended pair. Samsung mobile and Android accessory USB product IDs can also match other devices. If a USB prompt never appears, try opening TabLink manually on both screens. Android controls the chooser and which defaults are remembered.
+Update both devices and unlock them before connecting. Select DeXTab and Always or Use by default in Android's USB prompt if available. Android may ask again when switching to accessory mode. Only choose a default when connecting the intended pair. Samsung mobile and Android accessory USB product IDs can also match other devices. If a USB prompt never appears, try opening DeXTab manually on both screens. Android controls the chooser and which defaults are remembered.
 
-On the phone, Settings → Prefer tablet as USB host and charger is on by default. When an authorized Shizuku helper is available during setup, TabLink requests that the phone receive power and act as the USB peripheral. It does not change the system-wide USB mode. Unsupported or denied role swaps fall back to the original video path. The phone's connected screen reports host direction and battery status. A low charging current may not cover the power consumed by DeX. If necessary, open the USB notification on the tablet and select USB controlled by → This device, then Charge connected device if offered. Reconnect if the stream stops.
+On the phone, Settings → Prefer tablet as USB host and charger is on by default. When an authorized Shizuku helper is available during setup, DeXTab requests that the phone receive power and act as the USB peripheral. It does not change the system-wide USB mode. Unsupported or denied role swaps fall back to the original video path. The phone's connected screen reports host direction and battery status. A low charging current may not cover the power consumed by DeX. If necessary, open the USB notification on the tablet and select USB controlled by → This device, then Charge connected device if offered. Reconnect if the stream stops.
 
 ## Phone setup
-In TabLink, open Settings → Shizuku setup before connecting. If the manager only supports manual start, use Open Shizuku or review the compatible manager link. TabLink cannot silently replace another app or grant it permissions.
+In DeXTab, open Settings → Shizuku setup before connecting. If the manager only supports manual start, use Open Shizuku or review the compatible manager link. DeXTab cannot silently replace another app or grant it permissions.
 
-With [thedjchi/Shizuku](https://github.com/thedjchi/Shizuku), pair and start once using Wireless debugging. Set up Start on boot in the manager and follow its permission prompt. In View intents copy the 24-character Extras value. Enter it in TabLink using Edit key and enable Start Shizuku when TabLink opens. The key stays local. The manager handles wireless debugging and may change debugging settings. On wireless startup its worker can wait for unmetered Wi-Fi.
+With [thedjchi/Shizuku](https://github.com/thedjchi/Shizuku), pair and start once using Wireless debugging. Set up Start on boot in the manager and follow its permission prompt. In View intents copy the 24-character Extras value. Enter it in DeXTab using Edit key and enable Start Shizuku when DeXTab opens. The key stays local. The manager handles wireless debugging and may change debugging settings. On wireless startup its worker can wait for unmetered Wi-Fi.
 
-TabLink checks the service, the key format, the manager's background permission and network status. A saved key can still be stale. Check manager notifications if startup stalls. If the manager starts late, TabLink checks again while connected and automatically continues into DeX. Tap the tablet to focus DeX. Phone menu controls ignore controller input during DeX.
+DeXTab checks the service, the key format, the manager's background permission and network status. A saved key can still be stale. Check manager notifications if startup stalls. If the manager starts late, DeXTab checks again while connected and automatically continues into DeX. Tap the tablet to focus DeX. Phone menu controls ignore controller input during DeX.
 
 ## Settings
 The previous launcher, mirror, relay and test controls are removed from the menu. Picture and audio preferences are preserved. Session settings on the connected phone let you change bitrate and audio. Hold the black screen to wake it. Blackout is cosmetic. Keep tablet active when phone locks allows anyone near the tablet to use it. Samsung may suspend the display or stop captured audio.

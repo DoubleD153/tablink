@@ -52,7 +52,7 @@ final class ShizukuStart {
         String version;
         try{version=c.getPackageManager().getPackageInfo(SHIZUKU,0).versionName;}
         catch(android.content.pm.PackageManager.NameNotFoundException missing){return "Shizuku is missing. Automatic start requires a manager that supports automation, such as thedjchi/Shizuku."; }
-        if(!supported(c))return "Shizuku "+version+" does not offer automatic start to TabLink. Open it to start manually, or review the compatible version. Changing managers can require pairing again.";
+        if(!supported(c))return "Shizuku "+version+" does not offer automatic start to DeXTab. Open it to start manually, or review the compatible version. Changing managers can require pairing again.";
         String boot="Check in Shizuku";
         try{
             android.content.ComponentName receiver=new android.content.ComponentName(
@@ -70,7 +70,7 @@ final class ShizukuStart {
         if(!supported(c))return "Start Shizuku in its manager.";
         if(!configured(c))return "In Shizuku, open View intents. Copy the Extras value, then choose Edit key here.";
         if(!backgroundAllowed(c))return "In Shizuku Settings, select Start on boot and follow the permission prompt there.";
-        if(!unmetered(c))return "For wireless startup, connect to unmetered Wi-Fi. TabLink will check again while open.";
+        if(!unmetered(c))return "For wireless startup, connect to unmetered Wi-Fi. DeXTab will check again while open.";
         return "Start once with Wireless debugging in Shizuku. If startup still fails, check Shizuku notifications and copy the current Extras key again.";
     }
 
@@ -86,7 +86,7 @@ final class ShizukuStart {
     }
 
     static void edit(Main c){
-        AlertDialog.Builder dialog=new AlertDialog.Builder(c).setTitle("Start Shizuku from TabLink");
+        AlertDialog.Builder dialog=new AlertDialog.Builder(c).setTitle("Start Shizuku from DeXTab");
         if(configured(c))dialog.setNeutralButton("Forget key",(d,w)->{prefs(c).edit().remove("key").apply();c.automationChanged();});
         if(!supported(c)){
             dialog.setMessage("This Shizuku installation does not offer automation. Start it in Shizuku. In-app start requires a compatible manager such as thedjchi/Shizuku with automation enabled.")
@@ -98,7 +98,7 @@ final class ShizukuStart {
         field.setHint("Paste the auth key");
         field.setSaveEnabled(false);
         field.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
-        dialog.setMessage("After pairing Wireless debugging, open Control Shizuku with automation apps → View intents in Shizuku. Paste the auth value here. Turn on Start Shizuku when TabLink opens for automatic startup.")
+        dialog.setMessage("After pairing Wireless debugging, open Control Shizuku with automation apps → View intents in Shizuku. Paste the auth value here. Turn on Start Shizuku when DeXTab opens for automatic startup.")
                 .setView(field).setNegativeButton("Cancel",null)
                 .setPositiveButton("Save and start",(d,w)->{
                     String value=Startup.token(field.getText().toString());
