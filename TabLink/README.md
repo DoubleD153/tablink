@@ -1,4 +1,4 @@
-# TabLink USB 1.22
+# TabLink USB 1.23
 
 TabLink connects a Samsung phone to a tablet over USB-C. The main screen starts DeX automatically when USB and the authorized Shizuku service are both ready. If needed, select Connect DeX on the phone and Connect on the tablet. The tablet waits on a connection screen while the phone prepares DeX.
 
@@ -14,6 +14,8 @@ Try Game in the phone's picture quality list with Battery saver off. At 16:10 th
 The tablet prefers hardware AVC decoders that advertise low latency at the negotiated size and 60 fps. It requests low latency, uses decode order where supported for TabLink's no-B-frame stream, and falls back to the existing decoder setup if configuration fails. Compatibility mode keeps Android's standard decoder selection.
 
 Open ⋮ → Stream details on the tablet during gameplay. The decoder line reports the requested mode, not a guarantee that a driver honors it. Average and p95 cover the last 120 measured, non-skipped pictures from decoder input submission to output selection. They exclude USB transfer, GPU filtering and display scanout. Compare the same scene and video settings. A lower p95 means fewer long decode delays near the slow end of the sample.
+
+The tablet also edits the H.264 header so the decoder knows no picture arrives out of order and does not need to hold any back. Stream details shows whether the header needed the change. If it says the phone already sets low delay, no difference is expected. Turn off Low-delay video header in the tablet's settings to compare. Compatibility mode skips it.
 
 ## USB defaults and power
 Update both devices and unlock them before connecting. Select TabLink and Always or Use by default in Android's USB prompt if available. Android may ask again when switching to accessory mode. Only choose a default when connecting the intended pair. Samsung mobile and Android accessory USB product IDs can also match other devices. If a USB prompt never appears, try opening TabLink manually on both screens. Android controls the chooser and which defaults are remembered.
@@ -37,7 +39,7 @@ Disconnect before using Settings → Check for updates. Update both devices.
 ## Checks
 Use JDK 17, Gradle 8.9 and Android SDK 35. Run gradle assembleDebug in TabLink.
     
-    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile}.java tests/*.java
-    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest; do java -ea -cp out com.tablink.$t; done
+    javac -d out app/src/main/java/com/tablink/{DecodeStats,AudioProbe,ScreenScale,Wire,Startup,VideoProfile,SpsPatch}.java tests/*.java
+    for t in Test ScaleTest AudioTest ConnectTest PanelTest StatsTest ExtendTest QualityTest TouchTest HeaderTest; do java -ea -cp out com.tablink.$t; done
 
 These local checks do not exercise Android hardware.

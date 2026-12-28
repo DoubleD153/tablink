@@ -103,6 +103,7 @@ public class Main extends Activity {
  private volatile SoundPipe speakerOutput;
  private volatile long lastAudioPacket;
  private volatile String videoStats="";
+ private volatile String headerInfo="";
 
  private volatile int shadowMode;
  private int savedShadow(){
@@ -185,7 +186,7 @@ public class Main extends Activity {
             String info=audioState;
             if(lastAudioPacket>0 && SystemClock.elapsedRealtime()-lastAudioPacket>2000
                     && output!=null && !output.stopped())info="No recent audio. Tap Enable audio on the phone.";
-            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+stats.summary()+"\n\n"
+            dialog.setMessage(streamInfo+"\n"+range+"\n"+(gpu==null?"Direct display":"Shadows • "+Upscale.MODES[shadowMode])+"\n"+videoStats+"\n"+headerInfo+"\n"+stats.summary()+"\n\n"
                     +info+(output==null?"":"\n"+output.route()));
             ui.postDelayed(this,500);
         }
@@ -401,11 +402,13 @@ public class Main extends Activity {
         preference(options,"shadows",Upscale.MODES,1);
         toggle("Sharpen picture","sharp",false);
         toggle("Compatibility mode · skip GPU filters","safeDecoder",false);
+        toggle("Low-delay video header","fastHeader",true);
+        label(options,"Asks the decoder not to hold pictures back. Applies on the next connection. Turn off to compare.",13,0xffbed1df);
         section(options,"AUDIO");
         toggle("Prefer tablet speakers","speaker",false);
     }
     if(tablet)label(options,"Choose TabLink and Always when Android asks which app to open for the USB device.",13,0xffbed1df);
-    section(options,"TABLINK   /   1.22");
+    section(options,"TABLINK   /   1.23");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -917,6 +920,8 @@ public class Main extends Activity {
         },"TabLink-render");
         rendering.start();
         Wire.Scratch storage=new Wire.Scratch();
+        boolean lowDelayHeader=!conservative && prefs.getBoolean("fastHeader",true);
+        headerInfo=lowDelayHeader?"Video header • waiting":"Video header • unchanged (low-delay off)";
         String panelStatus="";
         boolean received=false;long lastSound=0,firstAudio=0;boolean silentNotice=false;
         long sampleStart=SystemClock.elapsedRealtime(),videoBytes=0;
@@ -986,12 +991,23 @@ public class Main extends Activity {
                     if(failure.get()!=null)throw failure.get();
                     if(SystemClock.elapsedRealtime()>until)throw new IOException("Decoder input stalled");
                 }
+                byte[] payload=packet.data;
+                int payloadLength=packet.length;
+                if(lowDelayHeader){
+                    SpsPatch.Result header=SpsPatch.apply(payload,payloadLength);
+                    payload=header.data;
+                    payloadLength=header.length;
+                    if(header.state==SpsPatch.ADDED)headerInfo="Video header • low-delay limit added";
+                    else if(header.state==SpsPatch.TIGHTENED)headerInfo="Video header • low-delay limit tightened";
+                    else if(header.state==SpsPatch.ALREADY && headerInfo.endsWith("waiting"))headerInfo="Video header • phone already sets low delay";
+                    else if(header.state==SpsPatch.UNREADABLE)headerInfo="Video header • unreadable, unchanged";
+                }
                 java.nio.ByteBuffer buf=decoder.getInputBuffer(idx);
                 buf.clear();
-                if(buf.remaining()<packet.length)throw new IOException("Frame exceeds decoder capacity. Try 720p.");
-                buf.put(packet.data,0,packet.length);
+                if(buf.remaining()<payloadLength)throw new IOException("Frame exceeds decoder capacity. Try 720p.");
+                buf.put(payload,0,payloadLength);
                 if((packet.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)meter.submit(packet.pts,System.nanoTime());
-                decoder.queueInputBuffer(idx,0,packet.length,packet.pts,packet.flags);
+                decoder.queueInputBuffer(idx,0,payloadLength,packet.pts,packet.flags);
                 if((packet.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)received=true;
             }
             stage="Decoder output";
@@ -1006,7 +1022,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink USB 1.22").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink USB 1.23").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();
