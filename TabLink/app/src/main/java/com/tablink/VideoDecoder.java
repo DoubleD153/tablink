@@ -46,12 +46,13 @@ final class VideoDecoder {
         } catch (RuntimeException unknown) { return 60; }
     }
 
-    static boolean native60() {
+    static boolean native60() {return supports60(1920,1200);}
+    static boolean supports60(int width,int height) {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder() || !info.isHardwareAccelerated()) continue;
             try {
                 if (info.getCapabilitiesForType(AVC).getVideoCapabilities()
-                        .areSizeAndRateSupported(1920,1200,60)) return true;
+                        .areSizeAndRateSupported(width,height,60)) return true;
             } catch (IllegalArgumentException unsupported) {
                 // This component decodes a different format.
             }

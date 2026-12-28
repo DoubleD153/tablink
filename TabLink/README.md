@@ -1,10 +1,12 @@
-# TabLink 1.28
+# TabLink 1.29
 
 ## Wireless DeX preview
 Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
 
 ## Hotspot performance
-Choose Hotspot on the tablet. With both devices on 1.28 the phone starts at the selected quality and lowers bitrate if repeated round trips are slow, then increases it gradually after sustained low delay. The ceiling is the initial bitrate. USB and Use IP retain their fixed rates. Stream details shows target bitrate, received throughput and application round trip separately. Round trip includes stream queueing and is not total input latency.
+Choose Hotspot on the tablet. Faster hotspot video defaults on for compatible hardware. It caps the stream at 1600 × 900 or 1600 × 1000, keeps smaller profiles intact and starts at up to 16 Mbps. Turn it off in tablet Settings and reconnect for full resolution. Compatibility mode skips this optimization.
+
+Auto reduces bitrate after repeated slow readings and restores it gradually up to the selected quality. It can now reach 8 Mbps under congestion, or stay at 4 Mbps for Fast. The phone requests a smaller socket send buffer during hotspot sessions. USB and Use IP retain their fixed rates. Stream round trip includes application queueing and shows the latest, average and peak over up to 20 samples. It is separate from tablet decoder timing.
 
 On the phone use Session settings → Video quality to select a fixed rate or return to Auto · hotspot. Reconnecting resets this override.
 

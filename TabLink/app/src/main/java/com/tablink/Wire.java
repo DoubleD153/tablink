@@ -24,13 +24,14 @@ final class Wire {
     }
     static final int HELLO=0x544c3501, HEADER=0x544c3502, FRAME=0x544c3503, MAX=8000000;
     // Older senders scan past this optional prefix to the unchanged HELLO marker.
-    private static final int NATIVE_60=0x544c4601;
+    private static final int NATIVE_60=0x544c4601, QUICK_WIDE=0x544c4901, QUICK_TABLET=0x544c4902;
     static final class Receiver {
         final long id;
-        final boolean native60,pair;
+        final boolean native60,pair,quick;
         Receiver(long id,int prefix){
             this.id=id;pair=prefix==PAIR_NATIVE||prefix==PAIR;
-            native60=prefix==NATIVE_60||prefix==PAIR_NATIVE;
+            quick=prefix==QUICK_WIDE||prefix==QUICK_TABLET;
+            native60=prefix==NATIVE_60||prefix==PAIR_NATIVE||prefix==QUICK_TABLET;
         }
     }
     static Receiver receiver(DataInputStream in)throws IOException{
@@ -93,13 +94,17 @@ final class Wire {
         if(pair){out.writeInt(native60?PAIR_NATIVE:PAIR);hello(out,id);}
         else hello(out,id,native60);
     }
+    static void quickHello(DataOutputStream out,long id,boolean tablet)throws IOException{
+        out.writeInt(tablet?QUICK_TABLET:QUICK_WIDE);
+        hello(out,id);
+    }
     static void header(DataOutputStream out,long id,int w,int h)throws IOException{
         mark(out,HEADER,id);out.writeInt(w);out.writeInt(h);out.flush();
     }
     static int[] readHeader(DataInputStream in,long id)throws IOException{
         find(in,HEADER,id);
         int w=in.readInt(),h=in.readInt();
-        if(!((w==1280&&h==720)||(w==1920&&h==1080)||(w==1600&&h==1000)||(w==1280&&h==800)||(w==1920&&h==1200)))throw new IOException("Invalid size");
+        if(!((w==1280&&h==720)||(w==1920&&h==1080)||(w==1600&&(h==1000||h==900))||(w==1280&&h==800)||(w==1920&&h==1200)))throw new IOException("Invalid size");
         return new int[]{w,h};
     }
     static void send(DataOutputStream out,long id,byte[] data,int flags,long pts)throws IOException{

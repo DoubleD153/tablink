@@ -116,6 +116,7 @@ public class Host extends Service {
                 if(t.action==Wire.PING||t.action==Wire.HOTSPOT){
                     if(source.radio!=null){
                         if(t.action==Wire.HOTSPOT){
+                            if(!hotspot)source.radio.limitQueue(videoRate);
                             hotspot=true;
                             report.set(t.trip);
                         }
@@ -299,6 +300,7 @@ public class Host extends Service {
     try{
         encoder.setParameters(settings);
         videoRate=next;
+        if(hotspot)link.radio.limitQueue(next);
         status(wireless?"Sending video over Wi-Fi":"Sending video over USB");
     }catch(RuntimeException ex){
         requestedRate=videoRate;
@@ -330,17 +332,23 @@ public class Host extends Service {
         if(pairing&&receiver.pair)Wireless.pair(this,link,id,false);
         else if(pairing)Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         DataOutputStream out=link.out;
-        VideoProfile profile=new VideoProfile(quality,shape,independent,receiver.native60);
-        int initialRate=profile.initialRate(wireless,extraDetail,quality);
+        boolean quick=wireless&&receiver.quick;
+        VideoProfile original=new VideoProfile(quality,shape,independent,receiver.native60);
+        VideoProfile profile=original.forHotspot(quick);
+        controller=new HotspotRate(profile.initialRate(wireless,extraDetail,quality),quick);
+        int initialRate=controller.current();
+        if(quick){
+            hotspot=true;
+            link.radio.limitQueue(initialRate);
+        }
         try{startEncoder(profile,initialRate);}
         catch(RuntimeException error){
-            if(profile.height!=1200)throw error;
-            profile=new VideoProfile(quality,VideoProfile.WIDE,independent,false);
+            if(profile==original&&profile.height!=1200)throw error;
+            profile=original.height==1200?new VideoProfile(quality,VideoProfile.WIDE,independent,false):original;
             startEncoder(profile,initialRate);
         }
         int w=profile.width,h=profile.height;
         videoSize=w+" × "+h;
-        controller=new HotspotRate(initialRate);
         videoRate=initialRate;
         requestedRate=0;
         Wire.header(out,id,w,h);streamId=id;

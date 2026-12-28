@@ -466,6 +466,8 @@ public class Main extends Activity {
         label(options,displayRange(),13,0xffbed1df);
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
+        toggle("Faster hotspot video","quickHotspot",true);
+        label(options,"Limit hotspot video to 1600 pixels wide to reduce delay. Turn off and reconnect for full resolution.",13,0xffbed1df);
         toggle("Reduce wireless grain","wifiGrain",true);
         toggle("Sharpen picture","sharp",false);
         toggle("Compatibility mode · skip GPU filters","safeDecoder",false);
@@ -478,7 +480,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.28");
+    section(options,"TABLINK   /   1.29");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -896,7 +898,7 @@ public class Main extends Activity {
             long nextPing=0;
             while(socket==session){
                 if(session.radio!=null&&SystemClock.elapsedRealtime()>=nextPing){
-                    Wire.probe(session.out,id,System.nanoTime(),session.hotspotTrip);
+                    Wire.probe(session.out,id,System.nanoTime(),session.hotspotTrip.getAndSet(-1));
                     nextPing=SystemClock.elapsedRealtime()+(session.hotspot()?500:1000);
                 }
                 Wire.Touch t=queue.poll(500,java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -949,7 +951,14 @@ public class Main extends Activity {
         boolean conservative=prefs.getBoolean("safeDecoder",false);
         boolean pair=pairThisSession&&s.radio==null;
         pairThisSession=false;
-        Wire.hello(s.out,id,!conservative && nativeDecoder(),pair);
+        boolean nativeSize=!conservative && nativeDecoder();
+        boolean quick=s.hotspot()&&!conservative&&prefs.getBoolean("quickHotspot",true);
+        if(quick){
+            try{quick=VideoDecoder.supports60(1600,nativeSize?1000:900);}
+            catch(RuntimeException unsupported){quick=false;}
+        }
+        if(quick)Wire.quickHello(s.out,id,nativeSize);
+        else Wire.hello(s.out,id,nativeSize,pair);
         DataInputStream in=s.in;
         if(pair){
             in.mark(16);
@@ -960,6 +969,7 @@ public class Main extends Activity {
         int[] size=Wire.readHeader(in,id);
         int w=size[0],h=size[1];
         trip=s.radio==null?"":"Wi-Fi round trip • measuring…\n";
+        TripWindow recent=new TripWindow();
         writeTouches(s,id);
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
@@ -1043,11 +1053,11 @@ public class Main extends Activity {
                     int ms=(int)Math.min(15000,Math.round(delta/1e6));
                     String mode="";
                     if(s.hotspot()&&Wire.hasFeedback(packet.data,packet.length)){
-                        s.hotspotTrip=ms;
+                        s.hotspotTrip.set(ms);
                         if(packet.data[2]!=0)mode="Hotspot • "+(packet.data[1]&255)+" Mbps target • "+
                                 (packet.data[2]==1?"Auto":"Fixed")+"\n";
                     }
-                    trip=mode+"Wi-Fi round trip • "+ms+" ms\n";
+                    trip=mode+recent.add(ms)+"\n";
                 }
                 continue;
             }
@@ -1143,7 +1153,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.28").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.29").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

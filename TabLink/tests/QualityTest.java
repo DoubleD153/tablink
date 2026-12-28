@@ -8,6 +8,38 @@ class QualityTest {
     }
 
     public static void main(String[] args) throws Exception {
+        HotspotRate busy=new HotspotRate(40,true);
+        assert busy.current()==16;
+        busy.sample(0,187);
+        assert busy.current()==16;
+        busy.sample(500,187);
+        assert busy.current()==10;
+        busy.sample(2000,187);
+        busy.sample(2500,187);
+        assert busy.current()==8;
+        for(int i=0;i<60;i++)busy.sample(4000+i*500,12);
+        assert busy.current()==40;
+        assert HotspotRate.sendBuffer(8)==24576&&HotspotRate.sendBuffer(40)==65536;
+        TripWindow window=new TripWindow();
+        window.add(187);
+        assert window.add(11).contains("99 avg · 187 peak");
+        for(int i=0;i<20;i++)window.add(12);
+        assert window.add(12).contains("12 avg · 12 peak");
+        for(boolean nativeSize:new boolean[]{true,false}){
+            ByteArrayOutputStream b=new ByteArrayOutputStream();
+            Wire.quickHello(new DataOutputStream(b),42,nativeSize);
+            Wire.Receiver peer=Wire.receiver(input(b));
+            assert peer.quick&&peer.native60==nativeSize&&!peer.pair&&peer.id==42;
+            VideoProfile orig=new VideoProfile(3,VideoProfile.AUTO,true,nativeSize);
+            VideoProfile fast=orig.forHotspot(true);
+            assert orig.forHotspot(false)==orig&&orig.width==1920;
+            assert fast.width==1600&&fast.height==(nativeSize?1000:900);
+            b.reset();
+            Wire.header(new DataOutputStream(b),42,fast.width,fast.height);
+            assert Wire.readHeader(input(b),42)[1]==fast.height;
+            assert new VideoProfile(1,VideoProfile.AUTO,true,nativeSize).forHotspot(true).width==1280;
+        }
+        System.out.println("187 ms congestion simulation, recovery, timing window and hotspot size negotiation passed");
         HotspotRate wifiRate=new HotspotRate(40);
         wifiRate.sample(0,10);
         wifiRate.sample(500,160);
@@ -29,7 +61,7 @@ class QualityTest {
         for(int peak:new int[]{4,8,18,28,40}){
             HotspotRate limited=new HotspotRate(peak);
             for(int i=0;i<80;i++)limited.sample(i*500,80);
-            assert limited.current()==Math.min(12,peak);
+            assert limited.current()==Math.min(8,peak);
             for(int i=80;i<180;i++)limited.sample(i*500,11);
             assert limited.current()==peak;
         }
@@ -54,7 +86,7 @@ class QualityTest {
             Wire.hello(out, id, native60);
             assert Wire.find(input(data), Wire.HELLO, 0) == id;
             Wire.Receiver peer = Wire.receiver(input(data));
-            assert peer.id == id && peer.native60 == native60 && Wire.supportsAudio(peer.id);
+            assert !peer.quick && peer.id == id && peer.native60 == native60 && Wire.supportsAudio(peer.id);
             VideoProfile profile = new VideoProfile(VideoProfile.DEFAULT, VideoProfile.AUTO, true, native60);
             assert profile.width == 1920 && profile.height == (native60 ? 1200 : 1080);
             assert profile.mbps == 28;

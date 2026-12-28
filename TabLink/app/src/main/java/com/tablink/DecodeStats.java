@@ -55,3 +55,20 @@ final class DecodeStats {
         return mode+"\n"+result+" • "+drops+" skipped";
     }
 }
+
+// The probe travels through the same encrypted stream as video and touch.
+final class TripWindow {
+    private final int[] samples=new int[20];
+    private int cursor,count;
+    String add(int ms){
+        samples[cursor]=ms;
+        cursor=(cursor+1)%samples.length;
+        count=Math.min(count+1,samples.length);
+        int sum=0,peak=0;
+        for(int i=0;i<count;i++){
+            sum+=samples[i];
+            peak=Math.max(peak,samples[i]);
+        }
+        return "Stream round trip • "+ms+" ms · "+((sum+count/2)/count)+" avg · "+peak+" peak";
+    }
+}

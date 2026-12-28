@@ -28,6 +28,14 @@ final class VideoProfile {
         }
     }
 
+    private VideoProfile(int width,int height,int mbps){
+        this.width=width;this.height=height;this.mbps=mbps;
+    }
+    VideoProfile forHotspot(boolean quick){
+        if(!quick||width<=1600)return this;
+        return new VideoProfile(1600,height==1200?1000:900,mbps);
+    }
+
     int initialRate(boolean wireless,boolean extraDetail,int quality){
         if(!wireless||!extraDetail)return mbps;
         if(quality==GAME)return 28;
@@ -59,11 +67,17 @@ final class HotspotRate {
     private final int ceiling,floor;
     private int rate,slow,good,blocked;
     private long previous=-1,holdUntil;
-    HotspotRate(int selected){
-        ceiling=rate=selected;
-        floor=Math.min(12,selected);
+    HotspotRate(int selected){this(selected,false);}
+    HotspotRate(int selected,boolean quick){
+        ceiling=selected;
+        rate=quick?Math.min(16,selected):selected;
+        floor=Math.min(8,selected);
     }
     int current(){return rate;}
+    // Roughly one frame of compressed data, within practical socket limits.
+    static int sendBuffer(int mbps){
+        return Math.max(24576,Math.min(65536,mbps*2048));
+    }
     void writeTime(long ms){
         // Saturated writes matter only when the tablet also observes delay.
         if(ms>=22)blocked++;
@@ -74,12 +88,13 @@ final class HotspotRate {
         }
         previous=now;
         boolean congested=tripMs>=45||(tripMs>=28&&blocked>=3);
+        boolean clear=tripMs<=28&&blocked<3;
         blocked=0;
         if(now<holdUntil)return;
         slow=congested?slow+1:0;
-        good=tripMs<=24?good+1:0;
+        good=clear?good+1:0;
         if(slow>=2){
-            rate=Math.max(floor,rate*4/5);
+            rate=Math.max(floor,tripMs>=100?rate*2/3:rate*4/5);
             holdUntil=now+1500;
             slow=good=0;
         }else if(good>=6){

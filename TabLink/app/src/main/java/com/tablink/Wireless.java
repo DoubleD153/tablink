@@ -106,6 +106,12 @@ final class Wireless implements Closeable {
             lock.acquire();
         }catch(RuntimeException ignored){lock=null;}
     }
+    void limitQueue(int rate){
+        Socket current=transport;
+        if(current==null||closed)return;
+        try{current.setSendBufferSize(HotspotRate.sendBuffer(rate));}
+        catch(SocketException ignored){/* Socket sizing is only a hint. */}
+    }
     private void check()throws IOException{if(closed)throw new IOException("Cancelled");}
     SSLSocket open(Context c)throws Exception{
         boolean tablet=address!=null;
