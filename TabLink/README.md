@@ -1,7 +1,14 @@
-# TabLink 1.26
+# TabLink 1.27
 
 ## Wireless DeX preview
-Version 1.26 uses a new Android Keystore identity for TLS. Pair again once on both devices, even if 1.25 already showed a pairing confirmation. The old pin is ignored. Each device checks pre-hashed signing locally before exchanging certificates.
+Existing 1.26 pairings carry over. For a new pair, follow the USB steps below. For subsequent connections start Wireless DeX on both devices without plugging in.
+
+## Wireless picture
+With Extra wireless detail enabled on the phone, Sharp starts at 40 Mbps and Game at 28 Mbps. Battery saver and the other quality levels retain their rates. If Wi-Fi struggles, disable Extra wireless detail or lower the live bitrate in Session settings.
+
+On the tablet use ⋮ → Shadow detail → Reduce wireless grain to compare the filter on the current scene. It uses only the current frame. Compatibility mode bypasses it. For direct wireless display, disable grain reduction, sharpening and shadow cleanup.
+
+## First pairing
 
 Update both devices. With USB disconnected, select **Pair wireless via USB → Pair** on each, then connect them directly within two minutes. Check for the paired notice on both. End the session and unplug. To replace a pairing use Settings → Forget wireless pairing on both devices.
 

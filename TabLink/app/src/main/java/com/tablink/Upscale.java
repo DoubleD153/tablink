@@ -16,11 +16,11 @@ final class Upscale implements AutoCloseable {
         "attribute vec2 pos; uniform mat4 transform; uniform vec2 scale; varying vec2 uv;"+
         "void main(){gl_Position=vec4(pos*scale,0.,1.);uv=(transform*vec4(pos*.5+.5,0.,1.)).xy;}";
     // One frame only. Weight by the largest channel difference so even colored edges
-    // of equal luminance don't bleed. Leave medium tones and highlights untouched.
+    // of equal luminance don't bleed. Reuse the same four neighbors for optional grain reduction.
     private static final String FS=
         "#extension GL_OES_EGL_image_external : require\n"+
         "precision highp float; varying vec2 uv;uniform highp samplerExternalOES img;uniform vec2 stepUV;"+
-        "uniform vec2 shadow; uniform float sharp;"+
+        "uniform vec2 shadow; uniform float sharp; uniform float denoise;"+
         "float weight(vec3 delta){vec3 v=abs(delta);"+
         "return 1.-smoothstep(.012,.055,max(max(v.r,v.g),v.b));}"+
         "void main(){vec2 x=vec2(stepUV.x,0.);vec2 y=vec2(0.,stepUV.y);"+
@@ -28,17 +28,20 @@ final class Upscale implements AutoCloseable {
         "float level=dot(c,vec3(.2126,.7152,.0722));"+
         "float dark=1.-smoothstep(.025,.20,level);"+
         "vec3 color=c;"+
-        "if(sharp>0. || dark*shadow.x>0.){"+
+        "if(sharp>0. || dark*shadow.x>0. || denoise>0.){"+
         "vec3 a=texture2D(img,uv-x).rgb;vec3 b=texture2D(img,uv+x).rgb;"+
         "vec3 d=texture2D(img,uv-y).rgb;vec3 e=texture2D(img,uv+y).rgb;"+
         "vec4 w=vec4(weight(a-c),weight(b-c),weight(d-c),weight(e-c));"+
         "vec3 avg=(2.*c+w.x*a+w.y*b+w.z*d+w.w*e)/(2.+dot(w,vec4(1.)));"+
-        "color=mix(c,avg,dark*shadow.x*smoothstep(0.,.012,level));"+
+        // Fade out on fine texture and edges. No additional texture reads or frame history.
+        "float flatness=smoothstep(1.6,3.8,dot(w,vec4(1.)));"+
+        "float clean=denoise*flatness*mix(.64,.91,dark);"+
+        "color=mix(c,avg,max(clean,dark*shadow.x)*smoothstep(0.,.012,level));"+
         "color*=1.-shadow.y*dark;"+
         "vec3 lo=min(min(a,b),min(d,e));vec3 hi=max(max(a,b),max(d,e));"+
         "vec3 diff=c-(a+b+d+e)*.25;"+
         "vec3 boost=clamp(.65*diff/(1.+3.*(hi-lo)),min(lo,c)-c-.018,max(hi,c)-c+.018);"+
-        "color+=sharp*(1.-dark)*boost;"+
+        "color+=sharp*(1.-dark)*(1.-denoise*flatness)*boost;"+
         "}gl_FragColor=vec4(clamp(color,0.,1.),1.);}";
     private final HandlerThread thread=new HandlerThread("TabLink-scale",android.os.Process.THREAD_PRIORITY_DISPLAY);
     private final Handler h;
@@ -47,7 +50,14 @@ final class Upscale implements AutoCloseable {
     private EGLSurface window=EGL_NO_SURFACE;
     private SurfaceTexture texture;
     private Surface input;
-    private int matrix,scale,shadow;
+    private int matrix,scale,shadow,denoise;
+    private boolean grain;
+    void grain(boolean enabled){
+        h.post(()->{
+            grain=enabled;
+            if(haveFrame)draw(false);
+        });
+    }
     private final boolean sharpen;
     private int mode;
     static final String[] MODES={"Off","Natural","Deep"};
@@ -65,7 +75,7 @@ final class Upscale implements AutoCloseable {
     private volatile float[] factors={1,1};
     private int vw,vh;
     volatile Runnable failed;
-    Upscale(boolean sharpen,int mode){this.sharpen=sharpen;this.mode=mode;thread.start();h=new Handler(thread.getLooper());}
+    Upscale(boolean sharpen,int mode,boolean reduceGrain){grain=reduceGrain;this.sharpen=sharpen;this.mode=mode;thread.start();h=new Handler(thread.getLooper());}
     Surface start(Surface output,int width,int height)throws Exception{
         FutureTask<Surface> f=new FutureTask<>(()->init(output,width,height));
         h.post(f);return f.get(4,TimeUnit.SECONDS);
@@ -92,6 +102,7 @@ final class Upscale implements AutoCloseable {
         if(n[0]==0)throw new IllegalStateException(glGetProgramInfoLog(p));
         glUseProgram(p);
         glDisable(GL_DITHER);
+        denoise=glGetUniformLocation(p,"denoise");
         shadow=glGetUniformLocation(p,"shadow");
         glUniform1f(glGetUniformLocation(p,"sharp"),sharpen?1f:0f);
         vertices.put(new float[]{-1,-1,1,-1,-1,1,1,1}).rewind();
@@ -125,6 +136,7 @@ final class Upscale implements AutoCloseable {
             float[] f=factors;
             glViewport(0,0,vw,vh);glClear(GL_COLOR_BUFFER_BIT);
             glUniform2f(scale,f[0],f[1]);glUniformMatrix4fv(matrix,1,false,transform,0);
+            glUniform1f(denoise,grain?1f:0f);
             if(mode==2)glUniform2f(shadow,1f,.46f);
             else if(mode==1)glUniform2f(shadow,.78f,.23f);
             else glUniform2f(shadow,0f,0f);

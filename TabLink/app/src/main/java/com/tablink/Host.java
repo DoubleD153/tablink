@@ -7,6 +7,7 @@ public class Host extends Service {
  boolean independent;
  private PowerManager.WakeLock awake;
  private int fps=60;
+ private boolean extraDetail;
  private Notification notification;
  private volatile Playback playback;
  private volatile int requestedRate;
@@ -193,6 +194,7 @@ public class Host extends Service {
     wireless=i.getBooleanExtra("wireless",false);
     pairing=!wireless&&i.getBooleanExtra("pair",false);
     independent=i.getBooleanExtra("independent",false);
+    extraDetail=i.getBooleanExtra("extraDetail",true);
     fps=i.getBooleanExtra("saver",false)?30:60;
     boolean audioEnabled=i.getBooleanExtra("audio",false);
     usbOnly=independent&&!audioEnabled;
@@ -233,12 +235,12 @@ public class Host extends Service {
     }
     return START_NOT_STICKY;
  }
- private void startEncoder(VideoProfile profile)throws IOException{
+ private void startEncoder(VideoProfile profile,int rate)throws IOException{
     status("Configuring encoder "+profile.width+" × "+profile.height);
     for(int pass=0;pass<4;pass++){
         MediaFormat fmt=MediaFormat.createVideoFormat("video/avc",profile.width,profile.height);
         fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        fmt.setInteger(MediaFormat.KEY_BIT_RATE,profile.mbps*1000000);
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE,rate*1000000);
         fmt.setInteger(MediaFormat.KEY_FRAME_RATE,fps);
         fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
         fmt.setInteger(MediaFormat.KEY_PRIORITY,0);
@@ -311,15 +313,16 @@ public class Host extends Service {
         else if(pairing)Wireless.notice(this,"Update both devices to 1.26 and choose Pair on both.");
         DataOutputStream out=link.out;
         VideoProfile profile=new VideoProfile(quality,shape,independent,receiver.native60);
-        try{startEncoder(profile);}
+        int initialRate=profile.initialRate(wireless,extraDetail,quality);
+        try{startEncoder(profile,initialRate);}
         catch(RuntimeException error){
             if(profile.height!=1200)throw error;
             profile=new VideoProfile(quality,VideoProfile.WIDE,independent,false);
-            startEncoder(profile);
+            startEncoder(profile,initialRate);
         }
         int w=profile.width,h=profile.height;
         videoSize=w+" × "+h;
-        requestedRate=videoRate=profile.mbps;
+        requestedRate=videoRate=initialRate;
         Wire.header(out,id,w,h);streamId=id;
         readTouches(link,id);
         if(independent){

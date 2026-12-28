@@ -142,6 +142,16 @@ public class Main extends Activity {
     LinearLayout strip=new LinearLayout(this);
     strip.setOrientation(LinearLayout.VERTICAL);
     strip.setPadding(dp(20),0,dp(20),0);
+    if(wirelessMode){
+        CheckBox grain=new CheckBox(this);
+        grain.setText("Reduce wireless grain");
+        grain.setChecked(prefs.getBoolean("wifiGrain",true));
+        grain.setOnCheckedChangeListener((v,on)->{
+            prefs.edit().putBoolean("wifiGrain",on).apply();
+            if(gpu!=null)gpu.grain(on);
+        });
+        strip.addView(grain);
+    }
     if(live){
         label(strip,"Tablet reference • black to dark gray",13,0xffbed1df);
         LinearLayout steps=new LinearLayout(this);
@@ -154,7 +164,7 @@ public class Main extends Activity {
     }else{
         label(strip,prefs.getBoolean("safeDecoder",false)?
             "Compatibility mode skips this filter. Turn it off and reconnect.":
-            "Direct display active. Reconnect to apply shadow cleanup.",14,0xffbed1df);
+            "Direct display active. Reconnect to apply filters.",14,0xffbed1df);
     }
     dialog.setView(strip);
     dialog.show();
@@ -447,6 +457,8 @@ public class Main extends Activity {
         section(options,"PICTURE");
         quality=preference(options,"quality",VideoProfile.QUALITY,VideoProfile.DEFAULT);
         label(options,"Game reduces decode work at 1600 × 1000 on 16:10 or 1280 × 720 on 16:9. Leave Battery saver off for 60 fps.",13,0xffbed1df);
+        toggle("Extra wireless detail","extraDetail",true);
+        label(options,"On Wi-Fi, Sharp uses 40 Mbps and Game uses 28 Mbps. Turn off if playback stutters.",13,0xffbed1df);
         shape=preference(options,"shape",VideoProfile.SHAPE,VideoProfile.AUTO);
         toggle("Battery saver · 30 fps, lower bitrate","saver",false);
     }else{
@@ -454,6 +466,7 @@ public class Main extends Activity {
         label(options,displayRange(),13,0xffbed1df);
         label(options,"Shadow detail",15,0xffbed1df);
         preference(options,"shadows",Upscale.MODES,1);
+        toggle("Reduce wireless grain","wifiGrain",true);
         toggle("Sharpen picture","sharp",false);
         toggle("Compatibility mode · skip GPU filters","safeDecoder",false);
         toggle("Low-delay video header","fastHeader",true);
@@ -465,7 +478,7 @@ public class Main extends Activity {
     if(Wireless.paired(this))action(options,"Forget wireless pairing",v->
         new AlertDialog.Builder(this).setMessage("Forget the paired device? To pair again, forget on both devices.")
         .setPositiveButton("Forget",(d,w)->{Wireless.forget(this);menu();}).setNegativeButton("Cancel",null).show());
-    section(options,"TABLINK   /   1.26");
+    section(options,"TABLINK   /   1.27");
     action(options,"Check for updates",v->Updater.check(this,true));
     action(options,tablet?"Use as phone":"Use as tablet",v->{
         if(busy||Host.active)return;
@@ -498,6 +511,8 @@ public class Main extends Activity {
     else if(live&&!desktop)line=Host.panelNote.startsWith("Shizuku •")?Host.panelNote:"USB connected. Finish DeX setup below.";
     else if(!busy&&!Host.active&&(line.startsWith("Plug in")||line.equals("Stopped")||line.startsWith("Disconnected.")))
         line=tablet?"Connect your phone with a USB-C cable.":"Connect your tablet with a USB-C cable.";
+    if(!busy&&!Host.active&&Wireless.paired(this)&&(line.startsWith("Connect your ")||line.startsWith("Plug in")))
+        line="Paired for Wireless DeX. Use Wi-Fi or plug in USB-C.";
     if(armed()&&!busy&&!Host.active)line="Pair on both devices, then plug in USB-C within two minutes.";
     wording(status,wifi?line.replace("USB connected","Wi-Fi connected"):line);
     wording(primary,Host.active?"Disconnect":attempt!=null||preparingLauncher?"Cancel":busy?"Starting…":tablet?"Connect":"Connect DeX");
@@ -735,6 +750,7 @@ public class Main extends Activity {
     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     Host.state=wirelessMode?"Starting wireless…":"Starting USB…";
     Intent service=new Intent(this,Host.class).putExtra("result",c)
+            .putExtra("extraDetail",getPreferences(MODE_PRIVATE).getBoolean("extraDetail",true))
             .putExtra("wireless",wirelessMode).putExtra("pair",pairThisSession)
             .putExtra("saver",getPreferences(MODE_PRIVATE).getBoolean("saver",false))
             .putExtra("quality",getPreferences(MODE_PRIVATE).getBoolean("saver",false)?0:selectedQuality).putExtra("shape",selectedShape)
@@ -947,10 +963,12 @@ public class Main extends Activity {
         stage="Decoder setup";
         streamInfo=w+" × "+h+" • H.264";
         Surface target=surface;
-        if(!conservative && (filterOn || shadowMode!=0)){
-            filter=new Upscale(filterOn,shadowMode);
+        boolean grain=s.radio!=null&&prefs.getBoolean("wifiGrain",true);
+        if(!conservative && (filterOn || shadowMode!=0 || grain)){
+            filter=new Upscale(filterOn,shadowMode,grain);
             filter.failed=()->{
                 if(socket!=s)return;
+                if(grain)prefs.edit().putBoolean("wifiGrain",false).apply();
                 prefs.edit().putInt("shadows",0).putBoolean("sharp",false).apply();
                 failure.set(new IOException("GPU output failed. Reconnect to use direct display."));s.close();
             };
@@ -1115,7 +1133,7 @@ public class Main extends Activity {
         runOnUiThread(()->{
             if(socket!=s||isFinishing()||isDestroyed())return;
             leave();
-            new AlertDialog.Builder(this).setTitle("TabLink 1.26").setMessage(message).setPositiveButton("OK",null).show();
+            new AlertDialog.Builder(this).setTitle("TabLink 1.27").setMessage(message).setPositiveButton("OK",null).show();
         });
     }finally{
         if(playback!=null)playback.close();

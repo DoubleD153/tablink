@@ -28,6 +28,13 @@ final class VideoProfile {
         }
     }
 
+    int initialRate(boolean wireless,boolean extraDetail,int quality){
+        if(!wireless||!extraDetail)return mbps;
+        if(quality==GAME)return 28;
+        if(quality==DEFAULT)return 40;
+        return mbps;
+    }
+
     static int operatingRate(double supported){
         if(supported>=120)return 120;
         if(supported>=90)return 90;

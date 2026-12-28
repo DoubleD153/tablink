@@ -34,6 +34,11 @@ class QualityTest {
                     for (boolean native60 : new boolean[]{false, true}) {
                         VideoProfile p = new VideoProfile(q,shape,extend,native60);
                         assert VideoProfile.validRate(p.mbps);
+                        assert p.initialRate(false,true,q)==p.mbps;
+                        assert p.initialRate(true,false,q)==p.mbps;
+                        int wifi=p.initialRate(true,true,q);
+                        assert wifi==(q==VideoProfile.GAME?28:q==VideoProfile.DEFAULT?40:p.mbps);
+                        assert VideoProfile.validRate(wifi);
                         if (!extend || shape == VideoProfile.WIDE) assert p.width*9 == p.height*16;
                         if (extend && shape == VideoProfile.TABLET) assert p.width*10 == p.height*16;
                         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
